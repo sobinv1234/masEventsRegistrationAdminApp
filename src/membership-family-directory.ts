@@ -107,6 +107,9 @@ export const membershipFamilyDirectory: Record<string, MembershipFamilyEntry> = 
   '453': { spouseName: 'Joshua Varghese' },
   '500': { spouseName: 'Jisna Poulose' },
   '503': { spouseName: 'Nasreen Riyaz', spousePhone: '07587881075' },
+  '513': { spouseName: 'Fazna Faisal', spousePhone: '07436393509' },
+  '514': { spouseName: 'Shifana Karikbanakkal', spousePhone: '' },
+  '515': { spouseName: 'Aishwarya Mathew ', spousePhone: '' },
 };
 
 export function getMembershipNames(

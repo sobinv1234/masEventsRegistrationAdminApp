@@ -41,6 +41,10 @@ export const renewedMembershipTypes: Readonly<Record<string, RenewalMembershipTy
   '509': 'individual',
   '510': 'family',
   '511': 'family',
+  '512': 'individual',
+  '513': 'family',
+  '514': 'family',
+  '515': 'family',
 };
 
 export function getRenewedMembershipType(
