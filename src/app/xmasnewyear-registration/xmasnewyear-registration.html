@@ -71,19 +71,14 @@
           <strong>{{ totalAmount | currency:'GBP' }}</strong>
         </p>
       </div>
-
       <h3>Payment Details</h3>
-
       <p>Please transfer the total amount
          to the MAS bank account.</p>
-
       <label>Bank Transfer Reference</label>
-
       <input type="text"
              name="paymentReference"
              [(ngModel)]="paymentReference"
              required>
-
       <div class="confirmation">
         <label>
           <input type="checkbox"
@@ -95,16 +90,20 @@
           the full registration amount.
         </label>
       </div>
+     <button  type="button"
+     (click)="submitRegistration()"
+     [disabled]="registrationForm.invalid ||
+     isSubmitting || submissionSuccess">
+  {{ isSubmitting ? 'Submitting...' : 'Submit Registration' }}
+</button>
 
-      <button type="button" disabled>
-        Submit Registration
-      </button>
+<p *ngIf="errorMessage" class="error-message" role="alert">
+  {{ errorMessage }}
+</p>
 
-      <p>Registration submission will be
-         enabled after backend integration.</p>
-
+<p *ngIf="successMessage" class="success-message" role="status">
+  {{ successMessage }}
+</p>
     </form>
-
   </div>
-
 </div>
