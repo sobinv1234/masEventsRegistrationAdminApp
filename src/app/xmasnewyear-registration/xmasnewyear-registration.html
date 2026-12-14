@@ -1,7 +1,6 @@
 <div class="festive-container">
-
   <header class="event-header">
-    <h1>🎄 MAS Christmas & New Year 2027 🎉</h1>
+    <h1>🎄 MAS Christmas &amp; New Year 2027 🎉</h1>
     <p>Malayalee Association of Southampton</p>
     <h2>9th January 2027</h2>
     <p>Registration closes on 31st December 2026</p>
@@ -9,101 +8,152 @@
   </header>
 
   <div class="registration-card">
-
     <h2>Family Registration</h2>
 
-    <form #registrationForm="ngForm">
+    <form #registrationForm="ngForm" (ngSubmit)="submitRegistration(registrationForm)">
+      <label for="memberId">MAS Membership ID</label>
+      <input
+        id="memberId"
+        type="text"
+        name="memberId"
+        [(ngModel)]="memberId"
+        (ngModelChange)="onMemberIdChanged()"
+        placeholder="Enter membership ID"
+        autocomplete="off"
+        required
+      >
+      <button
+        class="lookup-button"
+        type="button"
+        [disabled]="isLookingUpMember || !memberId.trim()"
+        (click)="lookupMemberById()"
+      >
+        {{ isLookingUpMember ? 'Searching…' : 'Find member details' }}
+      </button>
+      <p *ngIf="membershipLookupMessage" class="lookup-message" aria-live="polite">
+        {{ membershipLookupMessage }}
+      </p>
 
-      <label>MAS Membership ID</label>
-      <input type="text"
-             name="memberId"
-             [(ngModel)]="memberId"
-             placeholder="Enter membership ID"
-             required>
+      <label for="mobileNumber">Mobile Number</label>
+      <input
+        id="mobileNumber"
+        type="tel"
+        name="mobileNumber"
+        [(ngModel)]="mobileNumber"
+        placeholder="Enter mobile number"
+        autocomplete="tel"
+        required
+      >
+      <button
+        class="lookup-button"
+        type="button"
+        [disabled]="isLookingUpPhone || !mobileNumber.trim()"
+        (click)="lookupMembershipByPhone()"
+      >
+        {{ isLookingUpPhone ? 'Searching…' : 'Find membership by mobile' }}
+      </button>
+      <p *ngIf="phoneLookupMessage" class="lookup-message" aria-live="polite">
+        {{ phoneLookupMessage }}
+      </p>
+      <div *ngIf="phoneMatches.length > 1">
+        <label for="phoneMembership">Select the membership number</label>
+        <select
+          id="phoneMembership"
+          name="phoneMembership"
+          [(ngModel)]="selectedPhoneMembership"
+          (ngModelChange)="selectPhoneMembership($event)"
+          required
+        >
+          <option value="" disabled>Select a membership</option>
+          <option *ngFor="let match of phoneMatches" [value]="match.membershipNumber">
+            {{ match.membershipHolderName || match.names[0] || 'Member' }}
+            — Membership {{ match.membershipNumber }}
+          </option>
+        </select>
+      </div>
 
-      <label>Full Name</label>
-      <input type="text"
-             name="fullName"
-             [(ngModel)]="fullName"
-             required>
+      <label for="fullName">Full Name</label>
+      <input
+        id="fullName"
+        type="text"
+        name="fullName"
+        [(ngModel)]="fullName"
+        autocomplete="name"
+        required
+      >
 
-      <label>Mobile Number</label>
-      <input type="tel"
-             name="mobileNumber"
-             [(ngModel)]="mobileNumber"
-             required>
-
-      <label>Email Address</label>
-      <input type="email"
-             name="email"
-             [(ngModel)]="email"
-             email
-             required>
+      <label for="email">Email Address</label>
+      <input
+        id="email"
+        type="email"
+        name="email"
+        [(ngModel)]="email"
+        autocomplete="email"
+        email
+        required
+      >
 
       <h3>Attendee Details</h3>
+      <label for="paidAttendees">Adults and children aged 5+ (£20 per person)</label>
+      <input
+        id="paidAttendees"
+        type="number"
+        name="paidAttendees"
+        [(ngModel)]="paidAttendees"
+        min="1"
+        step="1"
+        required
+      >
 
-      <label>Adults and children aged 5+
-        (£20 per person)
-      </label>
-
-      <input type="number"
-             name="paidAttendees"
-             [(ngModel)]="paidAttendees"
-             min="1"
-             step="1"
-             required>
-
-      <label>Children under 5 (Free)</label>
-
-      <input type="number"
-             name="childrenUnder5"
-             [(ngModel)]="childrenUnder5"
-             min="0"
-             step="1"
-             required>
+      <label for="childrenUnder5">Children under 5 (Free)</label>
+      <input
+        id="childrenUnder5"
+        type="number"
+        name="childrenUnder5"
+        [(ngModel)]="childrenUnder5"
+        min="0"
+        step="1"
+        required
+      >
 
       <div class="summary">
-        <p>Total Headcount:
-          <strong>{{ totalHeadcount }}</strong>
-        </p>
-
-        <p>Total Amount Payable:
-          <strong>{{ totalAmount | currency:'GBP' }}</strong>
-        </p>
+        <p>Total Headcount: <strong>{{ totalHeadcount }}</strong></p>
+        <p>Total Amount Payable: <strong>{{ totalAmount | currency:'GBP' }}</strong></p>
       </div>
+
       <h3>Payment Details</h3>
-      <p>Please transfer the total amount
-         to the MAS bank account.</p>
-      <label>Bank Transfer Reference</label>
-      <input type="text"
-             name="paymentReference"
-             [(ngModel)]="paymentReference"
-             required>
+      <p>Please transfer the total amount to the MAS bank account.</p>
+      <label for="paymentReference">Bank Transfer Reference</label>
+      <input
+        id="paymentReference"
+        type="text"
+        name="paymentReference"
+        [(ngModel)]="paymentReference"
+        required
+      >
+
       <div class="confirmation">
         <label>
-          <input type="checkbox"
-                 name="paymentConfirmed"
-                 [(ngModel)]="paymentConfirmed"
-                 required>
-
-          I confirm that I have transferred
-          the full registration amount.
+          <input
+            type="checkbox"
+            name="paymentConfirmed"
+            [(ngModel)]="paymentConfirmed"
+            required
+          >
+          I confirm that I have transferred the full registration amount.
         </label>
       </div>
-     <button  type="button"
-     (click)="submitRegistration()"
-     [disabled]="registrationForm.invalid ||
-     isSubmitting || submissionSuccess">
-  {{ isSubmitting ? 'Submitting...' : 'Submit Registration' }}
-</button>
 
-<p *ngIf="errorMessage" class="error-message" role="alert">
-  {{ errorMessage }}
-</p>
+      <button type="submit" [disabled]="isSubmitting || submissionSuccess">
+        {{ isSubmitting ? 'Submitting...' : 'Submit Registration' }}
+      </button>
 
-<p *ngIf="successMessage" class="success-message" role="status">
-  {{ successMessage }}
-</p>
+      <p *ngIf="errorMessage" class="error-message" role="alert">
+        {{ errorMessage }}
+      </p>
+      <p *ngIf="successMessage" class="success-message" role="status">
+        {{ successMessage }}
+      </p>
     </form>
   </div>
 </div>

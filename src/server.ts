@@ -313,11 +313,25 @@ async function ensureNeonSchema(): Promise<void> {
   await neonSchemaReady;
 }
 async function ensureChristmasSchema(): Promise<void> {
-  if (!process.env['DATABASE_URL']) {
-    throw new Error('Christmas database is not configured');
+  if (process.env['DATABASE_URL']) {
+    await getNeonSql()`CREATE TABLE IF NOT EXISTS christmas_registrations (
+      id TEXT PRIMARY KEY,
+      event_id TEXT NOT NULL,
+      membership_id TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      registration_data TEXT NOT NULL,
+      paid_attendees INTEGER NOT NULL,
+      children_under5 INTEGER NOT NULL,
+      amount_due_pence INTEGER NOT NULL,
+      amount_received_pence INTEGER NOT NULL DEFAULT 0,
+      payment_verified BOOLEAN NOT NULL DEFAULT FALSE,
+      verified_at TEXT,
+      UNIQUE (event_id, membership_id)
+    )`;
+    return;
   }
 
-  await getNeonSql()`CREATE TABLE IF NOT EXISTS christmas_registrations (
+  getSqliteDatabase().exec(`CREATE TABLE IF NOT EXISTS christmas_registrations (
     id TEXT PRIMARY KEY,
     event_id TEXT NOT NULL,
     membership_id TEXT NOT NULL,
@@ -330,7 +344,7 @@ async function ensureChristmasSchema(): Promise<void> {
     payment_verified BOOLEAN NOT NULL DEFAULT FALSE,
     verified_at TEXT,
     UNIQUE (event_id, membership_id)
-  )`;
+  )`);
 }
 async function saveChristmasRegistration(
   registration: ChristmasRegistration,
@@ -343,7 +357,8 @@ async function saveChristmasRegistration(
     key,
   );
 
-  await getNeonSql()`
+  if (process.env['DATABASE_URL']) {
+    await getNeonSql()`
     INSERT INTO christmas_registrations (
       id,
       event_id,
@@ -370,7 +385,40 @@ async function saveChristmasRegistration(
       ${registration.paymentVerified},
       ${registration.verifiedAt}
     )
-  `;
+    `;
+    return;
+  }
+
+  getSqliteDatabase()
+    .prepare(
+      `INSERT INTO christmas_registrations (
+        id,
+        event_id,
+        membership_id,
+        created_at,
+        registration_data,
+        paid_attendees,
+        children_under5,
+        amount_due_pence,
+        amount_received_pence,
+        payment_verified,
+        verified_at
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .run(
+      registration.id,
+      registration.eventId,
+      registration.membershipId,
+      registration.createdAt,
+      encodedData,
+      registration.paidAttendees,
+      registration.childrenUnder5,
+      registration.amountDuePence,
+      registration.amountReceivedPence,
+      registration.paymentVerified ? 1 : 0,
+      registration.verifiedAt,
+    );
 }
 function hasPersistentStorageConfigured(): boolean {
   return Boolean(process.env['DATABASE_URL']) || !process.env['VERCEL'];
@@ -1995,7 +2043,7 @@ app.post('/api/christmas-registration', async (req, res, next) => {
 
   const encryptionKey = getEncryptionKey();
 
-  if (!encryptionKey || !process.env['DATABASE_URL']) {
+  if (!encryptionKey || !hasPersistentStorageConfigured()) {
     res.status(503).json({
       message: 'Registration is currently unavailable.'
     });
@@ -2048,7 +2096,12 @@ app.post('/api/christmas-registration', async (req, res, next) => {
     });
 
   } catch (error) {
-    if (isRecord(error) && error['code'] === '23505') {
+    if (
+      isRecord(error) &&
+      (error['code'] === '23505' ||
+        (error['code'] === 'ERR_SQLITE_ERROR' &&
+          error['errcode'] === 2067))
+    ) {
       res.status(409).json({
         message: 'A registration already exists for this membership ID.'
       });
@@ -2076,7 +2129,13 @@ app.post('/api/membership-lookup', async (req, res, next) => {
     const renewed = await isMembershipRenewedCurrent(normalizedMembershipNumber);
     res.setHeader('Cache-Control', 'no-store');
     const member = membershipDirectory[normalizedMembershipNumber];
-    if (!member) {
+    const encryptionKey = getEncryptionKey();
+    const hasStorage = Boolean(encryptionKey && hasPersistentStorageConfigured());
+    const profile =
+      hasStorage && encryptionKey
+        ? await getMembershipDirectoryProfile(encryptionKey, normalizedMembershipNumber)
+        : undefined;
+    if (!member && !profile) {
       res.status(404).json({
         message: 'No member found for that number.',
         renewed,
@@ -2084,19 +2143,68 @@ app.post('/api/membership-lookup', async (req, res, next) => {
       return;
     }
 
-    const encryptionKey = getEncryptionKey();
-    const profile =
-      encryptionKey && hasPersistentStorageConfigured()
-        ? await getMembershipDirectoryProfile(encryptionKey, normalizedMembershipNumber)
-        : undefined;
-    res.json({
-      names: getMembershipNames(
+    const [contactUpdates, storedRegistrations] = hasStorage && encryptionKey
+      ? await Promise.all([
+          getContactDetailsUpdates(encryptionKey),
+          getRegistrations(),
+        ])
+      : [[], []];
+    const membershipContactUpdates = contactUpdates.filter(
+      (update) =>
+        update.membershipNumber.trim().replace(/^0+(?=\d)/, '') ===
         normalizedMembershipNumber,
-        member.names,
-        profile?.membershipType === 'family' ? profile.spouseName : undefined,
-        profile?.membershipType === 'family'
-          ? profile.children.map((child) => child.name)
-          : [],
+    );
+    const registrations = encryptionKey
+      ? storedRegistrations
+          .map((row) => readRegistration(row, encryptionKey))
+          .filter(
+            (registration) =>
+              registration.membershipNumber.trim().replace(/^0+(?=\d)/, '') ===
+              normalizedMembershipNumber,
+          )
+      : [];
+    const newestText = (
+      ...sources: { createdAt: string; value: string | undefined }[]
+    ): string =>
+      sources
+        .filter((source) => source.value?.trim())
+        .sort((left, right) => right.createdAt.localeCompare(left.createdAt))[0]
+        ?.value?.trim() ?? '';
+    const names = getMembershipNames(
+      normalizedMembershipNumber,
+      profile?.membershipHolderName
+        ? [profile.membershipHolderName]
+        : member?.names ?? [],
+      profile?.membershipType === 'family' ? profile.spouseName : undefined,
+      profile?.membershipType === 'family'
+        ? profile.children.map((child) => child.name)
+        : [],
+    );
+    res.json({
+      names,
+      memberName: newestText(
+        { createdAt: profile?.createdAt ?? '', value: profile?.membershipHolderName },
+        ...membershipContactUpdates.map((update) => ({
+          createdAt: update.createdAt,
+          value: update.name,
+        })),
+        ...registrations.map((registration) => ({
+          createdAt: registration.createdAt,
+          value: registration.name,
+        })),
+        { createdAt: '', value: member?.names[0] },
+      ) || names[0] || '',
+      email: newestText(
+        { createdAt: profile?.createdAt ?? '', value: profile?.email },
+        ...membershipContactUpdates.map((update) => ({
+          createdAt: update.createdAt,
+          value: update.email,
+        })),
+        ...registrations.map((registration) => ({
+          createdAt: registration.createdAt,
+          value: registration.email,
+        })),
+        { createdAt: '', value: member?.email },
       ),
       renewed,
     });
@@ -2627,16 +2735,29 @@ app.get('/api/admin/christmas-registration', adminAuthentication,  async (_req, 
         return;
       }
       await ensureChristmasSchema();
-      const rows = await getNeonSql()`
-        SELECT
-          id,
-          registration_data,
-          amount_received_pence,
-          payment_verified,
-          verified_at
-        FROM christmas_registrations
-        ORDER BY created_at DESC
-      `;
+      const rows: Record<string, unknown>[] = process.env['DATABASE_URL']
+        ? await getNeonSql()`
+            SELECT
+              id,
+              registration_data,
+              amount_received_pence,
+              payment_verified,
+              verified_at
+            FROM christmas_registrations
+            ORDER BY created_at DESC
+          `
+        : getSqliteDatabase()
+            .prepare(
+              `SELECT
+                id,
+                registration_data,
+                amount_received_pence,
+                payment_verified,
+                verified_at
+              FROM christmas_registrations
+              ORDER BY created_at DESC`,
+            )
+            .all();
       const registrations = rows.map((row) => {
         const registration = decryptJson(
           String(row['registration_data']),
@@ -2648,7 +2769,8 @@ app.get('/api/admin/christmas-registration', adminAuthentication,  async (_req, 
           amountReceivedPence:
             Number(row['amount_received_pence']),
           paymentVerified:
-            row['payment_verified'] === true,
+            row['payment_verified'] === true ||
+            Number(row['payment_verified']) === 1,
           verifiedAt:
             row['verified_at'] ?? null
         };
@@ -2691,17 +2813,33 @@ app.patch('/api/admin/christmas-registration',
         ? new Date().toISOString()
         : null;
 
-      const rows = await getNeonSql()`
-        UPDATE christmas_registrations
-        SET
-          amount_received_pence = ${amountReceivedPence},
-          payment_verified = ${paymentVerified},
-          verified_at = ${verifiedAt}
-        WHERE id = ${id}
-        RETURNING id
-      `;
+      const updated = process.env['DATABASE_URL']
+        ? (await getNeonSql()`
+            UPDATE christmas_registrations
+            SET
+              amount_received_pence = ${amountReceivedPence},
+              payment_verified = ${paymentVerified},
+              verified_at = ${verifiedAt}
+            WHERE id = ${id}
+            RETURNING id
+          `).length > 0
+        : getSqliteDatabase()
+            .prepare(
+              `UPDATE christmas_registrations
+               SET
+                 amount_received_pence = ?,
+                 payment_verified = ?,
+                 verified_at = ?
+               WHERE id = ?`,
+            )
+            .run(
+              amountReceivedPence,
+              paymentVerified ? 1 : 0,
+              verifiedAt,
+              id,
+            ).changes > 0;
 
-      if (rows.length === 0) {
+      if (!updated) {
         res.status(404).json({
           message: 'Registration not found.'
         });

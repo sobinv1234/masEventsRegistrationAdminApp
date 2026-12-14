@@ -1,0 +1,102 @@
+import { provideZonelessChangeDetection } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
+import { NgForm } from '@angular/forms';
+import { XmasNewyearRegistration } from './xmasnewyear-registration';
+
+describe('XmasNewyearRegistration', () => {
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({
+      imports: [XmasNewyearRegistration],
+      providers: [provideZonelessChangeDetection()],
+    }).compileComponents();
+  });
+
+  it('fills member name and email from a membership-number lookup', async () => {
+    const fixture = TestBed.createComponent(XmasNewyearRegistration);
+    const component = fixture.componentInstance;
+    component.memberId = '239';
+    spyOn(globalThis, 'fetch').and.resolveTo(
+      new Response(JSON.stringify({
+        names: ['Member Name'],
+        memberName: 'Member Name',
+        email: 'member@example.test',
+        renewed: true,
+      }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+
+    await component.lookupMemberById();
+
+    expect(component.fullName).toBe('Member Name');
+    expect(component.email).toBe('member@example.test');
+  });
+
+  it('requires a membership selection when a phone matches several members', async () => {
+    const fixture = TestBed.createComponent(XmasNewyearRegistration);
+    const component = fixture.componentInstance;
+    component.memberId = 'old-id';
+    component.mobileNumber = '07123456789';
+    spyOn(globalThis, 'fetch').and.resolveTo(
+      new Response(JSON.stringify({
+        matches: [
+          {
+            membershipNumber: '239',
+            names: ['First Member'],
+            membershipHolderName: 'First Member',
+            email: 'first@example.test',
+          },
+          {
+            membershipNumber: '240',
+            names: ['Second Member'],
+            membershipHolderName: 'Second Member',
+            email: 'second@example.test',
+          },
+        ],
+      }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+
+    await component.lookupMembershipByPhone();
+
+    expect(component.memberId).toBe('');
+    expect(component.phoneMatches.length).toBe(2);
+    component.selectPhoneMembership('240');
+    expect(component.memberId).toBe('240');
+    expect(component.fullName).toBe('Second Member');
+    expect(component.email).toBe('second@example.test');
+  });
+
+  it('submits the membership number as the registration key', async () => {
+    const fixture = TestBed.createComponent(XmasNewyearRegistration);
+    const component = fixture.componentInstance;
+    component.memberId = '239';
+    component.fullName = 'Member Name';
+    component.mobileNumber = '07123456789';
+    component.email = 'member@example.test';
+    component.paidAttendees = 2;
+    component.childrenUnder5 = 0;
+    component.paymentReference = 'TRANSFER-123';
+    component.paymentConfirmed = true;
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const form = fixture.debugElement.query(By.directive(NgForm)).injector.get(NgForm);
+    const fetchSpy = spyOn(globalThis, 'fetch').and.resolveTo(
+      new Response(JSON.stringify({ message: 'Registration received.' }), {
+        status: 201,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+
+    await component.submitRegistration(form);
+
+    expect(component.submissionSuccess).toBeTrue();
+    expect(JSON.parse(fetchSpy.calls.mostRecent().args[1]?.body as string)).toEqual(
+      jasmine.objectContaining({ memberId: '239' }),
+    );
+  });
+});

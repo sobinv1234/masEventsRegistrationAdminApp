@@ -1,4 +1,4 @@
-import { Component, inject, OnInit } from '@angular/core';
+import { ChangeDetectorRef, Component, inject, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import {RouterLink} from '@angular/router';
@@ -18,6 +18,45 @@ interface FamilyRegistration {
   verifiedAt: string | null;
 }
 
+interface ChristmasRegistrationResponse {
+  id: string;
+  membershipId: string;
+  fullName: string;
+  mobileNumber: string;
+  email: string;
+  paidAttendees: number;
+  childrenUnder5: number;
+  paymentReference: string;
+  amountDuePence: number;
+  amountReceivedPence: number;
+  paymentVerified: boolean;
+  verifiedAt: string | null;
+}
+
+function isChristmasRegistrationResponse(
+  value: unknown,
+): value is ChristmasRegistrationResponse {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+
+  const row = value as Record<string, unknown>;
+  return (
+    typeof row['id'] === 'string' &&
+    typeof row['membershipId'] === 'string' &&
+    typeof row['fullName'] === 'string' &&
+    typeof row['mobileNumber'] === 'string' &&
+    typeof row['email'] === 'string' &&
+    typeof row['paidAttendees'] === 'number' &&
+    typeof row['childrenUnder5'] === 'number' &&
+    typeof row['paymentReference'] === 'string' &&
+    typeof row['amountDuePence'] === 'number' &&
+    typeof row['amountReceivedPence'] === 'number' &&
+    typeof row['paymentVerified'] === 'boolean' &&
+    (typeof row['verifiedAt'] === 'string' || row['verifiedAt'] === null)
+  );
+}
+
 @Component({
   selector: 'app-xmasnewyear-dashboard',
   standalone: true,
@@ -27,12 +66,12 @@ interface FamilyRegistration {
 })
 export class XmasNewyearDashboard
 implements OnInit{
+    private readonly changeDetector = inject(ChangeDetectorRef);
     private readonly adminSession = inject(AdminSession)
     get loggedIn(): boolean {
-        return
-        this.adminSession.isAuthenticated;
+        return this.adminSession.isAuthenticated;
     }
-    signout(): void {
+    signOut(): void {
         this.adminSession.signOut();
     }
 
@@ -69,22 +108,32 @@ async loadRegistrations(): Promise<void> {
       throw new Error('Unable to load registrations.');
     }
 
-    const rows = await response.json();
+    const rows: unknown = await response.json();
+    if (!Array.isArray(rows) || !rows.every(isChristmasRegistrationResponse)) {
+      throw new Error('The registration service returned invalid records.');
+    }
 
-    this.registrations = rows.map(
-      (row: FamilyRegistration & {
-        amountReceivedPence: number;
-      }) => ({
-        ...row,
-        amountReceived: row.amountReceivedPence / 100
-      })
-    );
+    this.registrations = rows.map((row) => ({
+      id: row.id,
+      memberId: row.membershipId,
+      fullName: row.fullName,
+      mobileNumber: row.mobileNumber,
+      email: row.email,
+      paidAttendees: row.paidAttendees,
+      childrenUnder5: row.childrenUnder5,
+      paymentReference: row.paymentReference,
+      amountReceived: row.amountReceivedPence / 100,
+      paymentVerified: row.paymentVerified,
+      verifiedAt: row.verifiedAt,
+    }));
 
   } catch (error) {
-    this.errorMessage =
-      'Unable to load Christmas registrations.';
+    this.errorMessage = error instanceof Error
+      ? error.message
+      : 'Unable to load Christmas registrations.';
   } finally {
     this.isLoading = false;
+    this.changeDetector.markForCheck();
   }
 }
   getExpectedAmount(r: FamilyRegistration): number {
@@ -164,6 +213,7 @@ async verifyPayment(
       'Unable to save payment details. Please retry.';
   } finally {
     this.isLoading = false;
+    this.changeDetector.markForCheck();
   }
 }
   get totalFamilies(): number {
@@ -227,11 +277,17 @@ async verifyPayment(
   get filteredRegistrations(): FamilyRegistration[] {
 
     const search = this.searchText.trim().toLowerCase();
+    const membershipSearch = /^[0-9]+$/.test(search)
+      ? search.replace(/^0+(?=\d)/, '')
+      : search;
 
     return this.registrations.filter(r => {
+      const membershipId = r.memberId.trim().toLowerCase();
+      const normalizedMembershipId = membershipId.replace(/^0+(?=\d)/, '');
 
       const matchesSearch =
-        r.memberId.toLowerCase().includes(search) ||
+        membershipId.includes(search) ||
+        normalizedMembershipId.includes(membershipSearch) ||
         r.fullName.toLowerCase().includes(search);
 
       const matchesStatus =

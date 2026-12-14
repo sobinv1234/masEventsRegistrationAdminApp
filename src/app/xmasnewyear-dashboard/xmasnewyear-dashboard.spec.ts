@@ -1,0 +1,83 @@
+import { provideZonelessChangeDetection } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { AdminSession } from '../admin-dashboard/admin-session';
+import { XmasNewyearDashboard } from './xmasnewyear-dashboard';
+
+describe('XmasNewyearDashboard', () => {
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({
+      imports: [XmasNewyearDashboard],
+      providers: [provideZonelessChangeDetection(), provideRouter([])],
+    }).compileComponents();
+  });
+
+  it('maps server membership IDs into the dashboard records', async () => {
+    const fixture = TestBed.createComponent(XmasNewyearDashboard);
+    fixture.detectChanges();
+    TestBed.inject(AdminSession).authorization = 'Basic test';
+    const fetchSpy = spyOn(globalThis, 'fetch').and.resolveTo(
+      new Response(JSON.stringify([
+        {
+          id: 'registration-id',
+          eventId: 'christmas-new-year-2027',
+          createdAt: '2026-12-01T10:00:00.000Z',
+          membershipId: '239',
+          fullName: 'Test Member',
+          mobileNumber: '07123456789',
+          email: 'member@example.test',
+          paidAttendees: 2,
+          childrenUnder5: 1,
+          paymentReference: 'TRANSFER-123',
+          paymentConfirmed: true,
+          amountDuePence: 4000,
+          amountReceivedPence: 2000,
+          paymentVerified: false,
+          verifiedAt: null,
+        },
+      ]), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+    await fixture.componentInstance.loadRegistrations();
+    await fixture.whenStable();
+
+    expect(fetchSpy).toHaveBeenCalledWith(
+      '/api/admin/christmas-registration',
+      jasmine.objectContaining({ method: 'GET' }),
+    );
+    expect(fixture.componentInstance.registrations).toEqual([
+      jasmine.objectContaining({
+        memberId: '239',
+        fullName: 'Test Member',
+        amountReceived: 20,
+      }),
+    ]);
+    expect(fixture.nativeElement.textContent).toContain('239');
+    expect(fixture.nativeElement.textContent).toContain('Test Member');
+  });
+
+  it('matches membership IDs with leading zeros in the search field', () => {
+    const component =
+      TestBed.createComponent(XmasNewyearDashboard).componentInstance;
+    component.registrations = [
+      {
+        id: 'registration-id',
+        memberId: '239',
+        fullName: 'Test Member',
+        mobileNumber: '07123456789',
+        email: 'member@example.test',
+        paidAttendees: 1,
+        childrenUnder5: 0,
+        paymentReference: 'TRANSFER-123',
+        amountReceived: 0,
+        paymentVerified: false,
+        verifiedAt: null,
+      },
+    ];
+    component.searchText = '00239';
+
+    expect(component.filteredRegistrations).toHaveSize(1);
+  });
+});

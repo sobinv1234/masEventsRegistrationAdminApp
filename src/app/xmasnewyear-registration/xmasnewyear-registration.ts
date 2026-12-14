@@ -1,6 +1,13 @@
-import { Component } from '@angular/core';
+import { ChangeDetectorRef, Component, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { FormsModule } from '@angular/forms';
+import { FormsModule, NgForm } from '@angular/forms';
+
+type MembershipMatch = {
+  membershipNumber: string;
+  names: string[];
+  membershipHolderName?: string;
+  email?: string;
+};
 
 @Component({
   selector: 'app-xmasnewyear-registration',
@@ -10,23 +17,31 @@ import { FormsModule } from '@angular/forms';
   styleUrls: ['./xmasnewyear-registration.scss']
 })
 export class XmasNewyearRegistration {
+  private readonly changeDetector = inject(ChangeDetectorRef);
+  private memberLookupRequest = 0;
+  private phoneLookupRequest = 0;
+  private autoFilledName = '';
+  private autoFilledEmail = '';
 
-  memberId: string = '';
-  fullName: string = '';
-  mobileNumber: string = '';
-  email: string = '';
-
-  paidAttendees: number = 1;
-  childrenUnder5: number = 0;
-
-  readonly ticketPrice: number = 20;
-
-  paymentReference: string = '';
-  paymentConfirmed: boolean = false;
-  isSubmitting: boolean = false;
-  submissionSuccess: boolean = false;
-  successMessage: string = '';
-  errorMessage: string = '';
+  memberId = '';
+  fullName = '';
+  mobileNumber = '';
+  email = '';
+  paidAttendees = 1;
+  childrenUnder5 = 0;
+  readonly ticketPrice = 20;
+  paymentReference = '';
+  paymentConfirmed = false;
+  isSubmitting = false;
+  submissionSuccess = false;
+  successMessage = '';
+  errorMessage = '';
+  isLookingUpMember = false;
+  isLookingUpPhone = false;
+  membershipLookupMessage = '';
+  phoneLookupMessage = '';
+  phoneMatches: MembershipMatch[] = [];
+  selectedPhoneMembership = '';
 
   get totalHeadcount(): number {
     return this.paidAttendees + this.childrenUnder5;
@@ -35,70 +50,292 @@ export class XmasNewyearRegistration {
   get totalAmount(): number {
     return this.paidAttendees * this.ticketPrice;
   }
-async submitRegistration(): Promise<void> {
-  if (this.isSubmitting || this.submissionSuccess) {
-    return;
+
+  onMemberIdChanged(): void {
+    this.memberLookupRequest += 1;
+    this.phoneLookupRequest += 1;
+    this.isLookingUpMember = false;
+    this.isLookingUpPhone = false;
+    this.phoneMatches = [];
+    this.selectedPhoneMembership = '';
+    this.membershipLookupMessage = '';
+    this.clearAutoFilledDetails();
   }
 
-  this.errorMessage = '';
-  this.successMessage = '';
+  async lookupMemberById(): Promise<void> {
+    const membershipNumber = this.memberId.trim();
+    if (!membershipNumber || this.isLookingUpMember) {
+      return;
+    }
 
-  if (!/^[0-9]+$/.test(this.memberId.trim())) {
-    this.errorMessage = 'Please enter a valid MAS membership ID.';
-    return;
+    const requestId = ++this.memberLookupRequest;
+    this.isLookingUpMember = true;
+    this.membershipLookupMessage = '';
+
+    try {
+      const response = await fetch('/api/membership-lookup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ membershipNumber }),
+        cache: 'no-store',
+      });
+      const result = await response.json() as {
+        message?: unknown;
+        names?: unknown;
+        memberName?: unknown;
+        email?: unknown;
+        renewed?: unknown;
+      };
+
+      if (
+        requestId !== this.memberLookupRequest ||
+        membershipNumber !== this.memberId.trim()
+      ) {
+        return;
+      }
+
+      if (!response.ok) {
+        this.membershipLookupMessage =
+          typeof result.message === 'string'
+            ? result.message
+            : result.renewed === true
+              ? 'Membership is current, but no contact details were found. Enter your details below.'
+              : 'No member found for that membership number. Enter your details below.';
+        return;
+      }
+
+      if (
+        !Array.isArray(result.names) ||
+        !result.names.every((name) => typeof name === 'string') ||
+        (result.memberName !== undefined && typeof result.memberName !== 'string') ||
+        (result.email !== undefined && typeof result.email !== 'string')
+      ) {
+        throw new Error('The membership lookup returned invalid details.');
+      }
+
+      const name =
+        typeof result.memberName === 'string' && result.memberName.trim()
+          ? result.memberName.trim()
+          : result.names[0]?.trim() ?? '';
+      const email = typeof result.email === 'string' ? result.email.trim() : '';
+      this.setMemberDetails(name, email);
+      this.membershipLookupMessage = name || email
+        ? 'Member details found. Please check them before continuing.'
+        : 'Membership found. Enter your name and email below.';
+    } catch (error) {
+      if (requestId === this.memberLookupRequest) {
+        this.membershipLookupMessage =
+          error instanceof TypeError
+            ? 'Could not reach the member lookup service. Please try again.'
+            : error instanceof Error
+              ? error.message
+              : 'Could not look up this membership number.';
+      }
+    } finally {
+      if (requestId === this.memberLookupRequest) {
+        this.isLookingUpMember = false;
+        this.changeDetector.markForCheck();
+      }
+    }
   }
 
-  if (!Number.isSafeInteger(this.paidAttendees) ||
-      this.paidAttendees < 1 ||
-      !Number.isSafeInteger(this.childrenUnder5) ||
-      this.childrenUnder5 < 0) {
-    this.errorMessage = 'Please enter valid attendee numbers.';
-    return;
+  async lookupMembershipByPhone(): Promise<void> {
+    const phone = this.mobileNumber.trim();
+    if (phone.replace(/\D/g, '').length < 7 || this.isLookingUpPhone) {
+      this.phoneLookupMessage = 'Enter a valid mobile number to search.';
+      return;
+    }
+
+    this.memberLookupRequest += 1;
+    this.isLookingUpMember = false;
+    this.clearAutoFilledDetails();
+    this.memberId = '';
+    const requestId = ++this.phoneLookupRequest;
+    this.isLookingUpPhone = true;
+    this.phoneLookupMessage = '';
+    this.phoneMatches = [];
+    this.selectedPhoneMembership = '';
+
+    try {
+      const response = await fetch('/api/membership-phone-lookup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone }),
+        cache: 'no-store',
+      });
+      const result = await response.json() as {
+        message?: unknown;
+        matches?: unknown;
+      };
+
+      if (requestId !== this.phoneLookupRequest || phone !== this.mobileNumber.trim()) {
+        return;
+      }
+
+      if (!response.ok) {
+        this.phoneLookupMessage =
+          typeof result.message === 'string'
+            ? result.message
+            : 'No membership was found for this mobile number.';
+        return;
+      }
+
+      if (
+        !Array.isArray(result.matches) ||
+        !result.matches.every(
+          (match): match is MembershipMatch =>
+            typeof match === 'object' &&
+            match !== null &&
+            typeof match.membershipNumber === 'string' &&
+            Array.isArray(match.names) &&
+            match.names.every((name: unknown) => typeof name === 'string') &&
+            (match.membershipHolderName === undefined ||
+              typeof match.membershipHolderName === 'string') &&
+            (match.email === undefined || typeof match.email === 'string'),
+        )
+      ) {
+        throw new Error('The mobile lookup returned invalid details.');
+      }
+
+      this.phoneMatches = result.matches;
+      if (this.phoneMatches.length === 1) {
+        this.selectPhoneMembership(this.phoneMatches[0].membershipNumber);
+      } else if (this.phoneMatches.length > 1) {
+        this.phoneLookupMessage =
+          'More than one membership uses this mobile number. Select the correct membership number.';
+      } else {
+        this.phoneLookupMessage =
+          'No membership was found for this mobile number. Enter your membership number instead.';
+      }
+    } catch (error) {
+      if (requestId === this.phoneLookupRequest) {
+        this.phoneLookupMessage =
+          error instanceof TypeError
+            ? 'Could not reach the mobile lookup service. Please try again.'
+            : error instanceof Error
+              ? error.message
+              : 'Could not look up this mobile number.';
+      }
+    } finally {
+      if (requestId === this.phoneLookupRequest) {
+        this.isLookingUpPhone = false;
+        this.changeDetector.markForCheck();
+      }
+    }
   }
 
-  if (!this.paymentConfirmed ||
-      !this.paymentReference.trim()) {
-    this.errorMessage = 'Please confirm your payment and enter the bank transfer reference.';
-    return;
+  selectPhoneMembership(membershipNumber: string): void {
+    const match = this.phoneMatches.find(
+      (candidate) => candidate.membershipNumber === membershipNumber,
+    );
+    if (!match) {
+      return;
+    }
+
+    this.memberLookupRequest += 1;
+    this.clearAutoFilledDetails();
+    this.memberId = match.membershipNumber;
+    const name = match.membershipHolderName?.trim() || match.names[0]?.trim() || '';
+    const email = match.email?.trim() || '';
+    this.setMemberDetails(name, email);
+    this.selectedPhoneMembership = match.membershipNumber;
+    this.phoneLookupMessage = 'Membership number and available contact details found.';
+    this.membershipLookupMessage = '';
+    this.changeDetector.markForCheck();
   }
 
-  this.isSubmitting = true;
+  async submitRegistration(registrationForm: NgForm): Promise<void> {
+    if (this.isSubmitting || this.submissionSuccess) {
+      return;
+    }
 
-try {
-  const response = await fetch('/api/christmas-registration', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify({
-      membershipId: this.memberId.trim(),
-      fullName: this.fullName.trim(),
-      mobileNumber: this.mobileNumber.trim(),
-      email: this.email.trim(),
-      paidAttendees: this.paidAttendees,
-      childrenUnder5: this.childrenUnder5,
-      paymentReference: this.paymentReference.trim(),
-      paymentConfirmed: this.paymentConfirmed
-    })
-  });
+    this.errorMessage = '';
+    this.successMessage = '';
 
-  const result = await response.json();
+    if (registrationForm.invalid) {
+      registrationForm.control.markAllAsTouched();
+      this.errorMessage = 'Please complete all required fields before submitting.';
+      return;
+    }
 
-  if (!response.ok) {
-    this.errorMessage =
-      result.message || 'Registration failed.';
-    return;
+    if (!/^[0-9]+$/.test(this.memberId.trim())) {
+      this.errorMessage = 'Please enter a valid MAS membership ID.';
+      return;
+    }
+
+    if (!Number.isSafeInteger(this.paidAttendees) ||
+        this.paidAttendees < 1 ||
+        !Number.isSafeInteger(this.childrenUnder5) ||
+        this.childrenUnder5 < 0) {
+      this.errorMessage = 'Please enter valid attendee numbers.';
+      return;
+    }
+
+    if (!this.paymentConfirmed || !this.paymentReference.trim()) {
+      this.errorMessage =
+        'Please confirm your payment and enter the bank transfer reference.';
+      return;
+    }
+
+    this.isSubmitting = true;
+    try {
+      const response = await fetch('/api/christmas-registration', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          memberId: this.memberId.trim(),
+          fullName: this.fullName.trim(),
+          mobileNumber: this.mobileNumber.trim(),
+          email: this.email.trim(),
+          paidAttendees: this.paidAttendees,
+          childrenUnder5: this.childrenUnder5,
+          paymentReference: this.paymentReference.trim(),
+          paymentConfirmed: this.paymentConfirmed,
+        }),
+      });
+      const result = await response.json() as { message?: unknown };
+
+      if (!response.ok) {
+        this.errorMessage =
+          typeof result.message === 'string'
+            ? result.message
+            : 'Registration failed. Please try again.';
+        return;
+      }
+
+      this.submissionSuccess = true;
+      this.successMessage =
+        typeof result.message === 'string'
+          ? result.message
+          : 'Registration submitted successfully.';
+    } catch (error) {
+      this.errorMessage =
+        error instanceof TypeError
+          ? 'Unable to reach the registration service. Please try again.'
+          : error instanceof Error
+            ? error.message
+            : 'Unable to submit registration. Please try again.';
+    } finally {
+      this.isSubmitting = false;
+      this.changeDetector.markForCheck();
+    }
   }
 
-  this.submissionSuccess = true;
-  this.successMessage =
-    'Registration submitted successfully. Your booking is pending payment verification by MAS.';
+  private setMemberDetails(name: string, email: string): void {
+    this.fullName = name;
+    this.email = email;
+    this.autoFilledName = name;
+    this.autoFilledEmail = email;
+  }
 
-} catch (error) {
-  this.errorMessage =
-    'Unable to submit registration. Please try again.';
-} finally {
-  this.isSubmitting = false;
-}
-}
+  private clearAutoFilledDetails(): void {
+    if (this.autoFilledName && this.fullName === this.autoFilledName) {
+      this.fullName = '';
+    }
+    if (this.autoFilledEmail && this.email === this.autoFilledEmail) {
+      this.email = '';
+    }
+    this.autoFilledName = '';
+    this.autoFilledEmail = '';
+  }
 }

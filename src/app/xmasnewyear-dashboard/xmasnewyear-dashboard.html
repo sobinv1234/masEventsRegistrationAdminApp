@@ -83,6 +83,9 @@
   <section class="registrations-panel">
 
     <h2>Family Registration Records</h2>
+    <p *ngIf="errorMessage" class="alert alert-danger" role="alert">
+      {{ errorMessage }}
+    </p>
 
     <div class="toolbar">
 
@@ -95,6 +98,12 @@
         <option value="verified">Confirmed</option>
         <option value="pending">Pending</option>
       </select>
+
+      <button type="button"
+        (click)="loadRegistrations()"
+        [disabled]="isLoading">
+        {{ isLoading ? 'Refreshing...' : 'Refresh records' }}
+      </button>
 
       <button type="button"
         (click)="downloadCSV()"
@@ -187,7 +196,11 @@
 
           </tr>
 
-          <tr *ngIf="filteredRegistrations.length === 0">
+          <tr *ngIf="isLoading && registrations.length === 0">
+            <td colspan="10">Loading registrations...</td>
+          </tr>
+
+          <tr *ngIf="!isLoading && !errorMessage && filteredRegistrations.length === 0">
             <td colspan="10">
               No matching registrations found.
             </td>
