@@ -37,6 +37,83 @@ import {
 const browserDistFolder = join(import.meta.dirname, '../browser');
 const require = createRequire(import.meta.url);
 const registrationGames = ['Carroms', 'Chess', 'PlayStation', 'Cards'] as const;
+// MAS Christmas and New Year 2027
+const christmasEventId = 'christmas-new-year-2027';
+
+const christmasFeePence = 2000;
+
+const christmasRegistrationDeadline =
+  new Date('2027-01-01T00:00:00Z').getTime();
+
+const christmasEventDate = '2027-01-09';
+
+
+function isChristmasRegistrationOpen(): boolean {
+  return Date.now() < christmasRegistrationDeadline;
+}
+
+function calculateChristmasFee(
+  paidAttendees: number
+): number {
+
+  if (!Number.isSafeInteger(paidAttendees) ||
+      paidAttendees < 0) {
+    throw new Error('Invalid attendee count');
+  }
+
+  const total = paidAttendees * christmasFeePence;
+
+  if (!Number.isSafeInteger(total)) {
+    throw new Error('Invalid registration total');
+  }
+
+  return total;
+}
+
+function normalizeChristmasMembershipId(
+  value: unknown
+): string {
+
+  if (typeof value !== 'string' &&
+      typeof value !== 'number') {
+    throw new Error('Invalid membership ID');
+  }
+
+  const membershipId = String(value).trim();
+
+  if (!/^[0-9]+$/.test(membershipId)) {
+    throw new Error(
+      'Membership ID must contain numbers only'
+    );
+  }
+
+  const normalizedId =
+    membershipId.replace(/^0+(?=\d)/, '');
+
+  if (normalizedId === '0') {
+    throw new Error('Invalid membership ID');
+  }
+
+  return normalizedId;
+}
+
+async function validateChristmasMembership(
+  value: unknown
+): Promise<string> {
+
+  const membershipId =
+    normalizeChristmasMembershipId(value);
+
+  const isRenewed =
+    await isMembershipRenewedCurrent(membershipId);
+
+  if (!isRenewed) {
+    throw new Error(
+      'A current MAS membership is required'
+    );
+  }
+  return membershipId;
+}
 type Game = (typeof registrationGames)[number];
 type GameChoice = { game: Game; category: string };
 type Registration = {
@@ -51,6 +128,23 @@ type Registration = {
   paymentConfirmed: boolean;
   games: GameChoice[];
   emailSent: boolean;
+};
+type ChristmasRegistration = {
+  id: string;
+  eventId: string;
+  createdAt: string;
+  membershipId: string;
+  fullName: string;
+  mobileNumber: string;
+  email: string;
+  paidAttendees: number;
+  childrenUnder5: number;
+  paymentReference: string;
+  paymentConfirmed: boolean;
+  amountDuePence: number;
+  amountReceivedPence: number;
+  paymentVerified: boolean;
+  verifiedAt: string | null;
 };
 type RegistrationInput = Omit<Registration, 'id' | 'createdAt' | 'games' | 'emailSent'> & {
   games: Game[];
@@ -218,7 +312,114 @@ async function ensureNeonSchema(): Promise<void> {
   }
   await neonSchemaReady;
 }
+async function ensureChristmasSchema(): Promise<void> {
+  if (process.env['DATABASE_URL']) {
+    await getNeonSql()`CREATE TABLE IF NOT EXISTS christmas_registrations (
+      id TEXT PRIMARY KEY,
+      event_id TEXT NOT NULL,
+      membership_id TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      registration_data TEXT NOT NULL,
+      paid_attendees INTEGER NOT NULL,
+      children_under5 INTEGER NOT NULL,
+      amount_due_pence INTEGER NOT NULL,
+      amount_received_pence INTEGER NOT NULL DEFAULT 0,
+      payment_verified BOOLEAN NOT NULL DEFAULT FALSE,
+      verified_at TEXT,
+      UNIQUE (event_id, membership_id)
+    )`;
+    return;
+  }
 
+  getSqliteDatabase().exec(`CREATE TABLE IF NOT EXISTS christmas_registrations (
+    id TEXT PRIMARY KEY,
+    event_id TEXT NOT NULL,
+    membership_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    registration_data TEXT NOT NULL,
+    paid_attendees INTEGER NOT NULL,
+    children_under5 INTEGER NOT NULL,
+    amount_due_pence INTEGER NOT NULL,
+    amount_received_pence INTEGER NOT NULL DEFAULT 0,
+    payment_verified BOOLEAN NOT NULL DEFAULT FALSE,
+    verified_at TEXT,
+    UNIQUE (event_id, membership_id)
+  )`);
+}
+async function saveChristmasRegistration(
+  registration: ChristmasRegistration,
+  key: Buffer,
+): Promise<void> {
+  await ensureChristmasSchema();
+
+  const encodedData = encryptJson(
+    registration,
+    key,
+  );
+
+  if (process.env['DATABASE_URL']) {
+    await getNeonSql()`
+    INSERT INTO christmas_registrations (
+      id,
+      event_id,
+      membership_id,
+      created_at,
+      registration_data,
+      paid_attendees,
+      children_under5,
+      amount_due_pence,
+      amount_received_pence,
+      payment_verified,
+      verified_at
+    )
+    VALUES (
+      ${registration.id},
+      ${registration.eventId},
+      ${registration.membershipId},
+      ${registration.createdAt},
+      ${encodedData},
+      ${registration.paidAttendees},
+      ${registration.childrenUnder5},
+      ${registration.amountDuePence},
+      ${registration.amountReceivedPence},
+      ${registration.paymentVerified},
+      ${registration.verifiedAt}
+    )
+    `;
+    return;
+  }
+
+  getSqliteDatabase()
+    .prepare(
+      `INSERT INTO christmas_registrations (
+        id,
+        event_id,
+        membership_id,
+        created_at,
+        registration_data,
+        paid_attendees,
+        children_under5,
+        amount_due_pence,
+        amount_received_pence,
+        payment_verified,
+        verified_at
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .run(
+      registration.id,
+      registration.eventId,
+      registration.membershipId,
+      registration.createdAt,
+      encodedData,
+      registration.paidAttendees,
+      registration.childrenUnder5,
+      registration.amountDuePence,
+      registration.amountReceivedPence,
+      registration.paymentVerified ? 1 : 0,
+      registration.verifiedAt,
+    );
+}
 function hasPersistentStorageConfigured(): boolean {
   return Boolean(process.env['DATABASE_URL']) || !process.env['VERCEL'];
 }
@@ -1262,6 +1463,91 @@ function validateRegistration(value: unknown):
     },
   };
 }
+function validateChristmasRegistration(value: unknown) {
+  if (!isRecord(value)) {
+    throw new Error('Invalid registration details.');
+  }
+
+  const {
+    memberId,
+    fullName,
+    mobileNumber,
+    email,
+    paidAttendees,
+    childrenUnder5,
+    paymentReference,
+    paymentConfirmed
+  } = value;
+
+  const membershipId =
+    normalizeChristmasMembershipId(memberId);
+
+  if (
+    typeof fullName !== 'string' ||
+    !fullName.trim() ||
+    fullName.length > 150
+  ) {
+    throw new Error('Enter a valid full name.');
+  }
+
+  if (
+    typeof mobileNumber !== 'string' ||
+    !/^[+\d\s()-]{7,30}$/.test(mobileNumber.trim()) ||
+    mobileNumber.replace(/\D/g, '').length < 7
+  ) {
+    throw new Error('Enter a valid mobile number.');
+  }
+
+  if (
+    typeof email !== 'string' ||
+    email.length > 254 ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
+  ) {
+    throw new Error('Enter a valid email address.');
+  }
+
+  if (
+    typeof paidAttendees !== 'number' ||
+    !Number.isSafeInteger(paidAttendees) ||
+    paidAttendees < 1 ||
+    paidAttendees > 2147483647 / 2000
+  ) {
+    throw new Error('Enter a valid paid attendee count.');
+  }
+
+  if (
+    typeof childrenUnder5 !== 'number' ||
+    !Number.isSafeInteger(childrenUnder5) ||
+    childrenUnder5 < 0 ||
+    childrenUnder5 > 2147483647
+  ) {
+    throw new Error('Enter a valid children count.');
+  }
+
+  if (
+    typeof paymentReference !== 'string' ||
+    !paymentReference.trim() ||
+    paymentReference.length > 100
+  ) {
+    throw new Error('Enter a valid bank transfer reference.');
+  }
+
+  if (paymentConfirmed !== true) {
+    throw new Error('Please confirm your payment.');
+  }
+
+  return {
+    membershipId,
+    fullName: fullName.trim(),
+    mobileNumber: mobileNumber.trim(),
+    email: email.trim(),
+    paidAttendees,
+    childrenUnder5,
+    paymentReference: paymentReference.trim(),
+    paymentConfirmed: true,
+    amountDuePence: paidAttendees * 2000
+  };
+}
 
 function createEmailTransporter(): Transporter | null {
   const host = process.env['SMTP_HOST'];
@@ -1745,6 +2031,87 @@ app.post('/api/registrations', async (req, res, next) => {
   }
 });
 
+app.post('/api/christmas-registration', async (req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store');
+
+  if (Date.now() >= Date.parse('2027-01-01T00:00:00Z')) {
+    res.status(403).json({
+      message: 'Christmas and New Year registrations are closed.'
+    });
+    return;
+  }
+
+  const encryptionKey = getEncryptionKey();
+
+  if (!encryptionKey || !hasPersistentStorageConfigured()) {
+    res.status(503).json({
+      message: 'Registration is currently unavailable.'
+    });
+    return;
+  }
+
+  let input: ReturnType<typeof validateChristmasRegistration>;
+
+  try {
+    input = validateChristmasRegistration(req.body);
+  } catch (error) {
+    res.status(400).json({
+      message: error instanceof Error
+        ? error.message
+        : 'Invalid registration details.'
+    });
+    return;
+  }
+
+  try {
+    const renewed = await isMembershipRenewedCurrent(
+      input.membershipId
+    );
+
+    if (!renewed) {
+      res.status(403).json({
+        message: 'A current MAS membership is required.'
+      });
+      return;
+    }
+
+    const registration: ChristmasRegistration = {
+      ...input,
+      id: randomUUID(),
+      eventId: 'MAS-CHRISTMAS-2027',
+      createdAt: new Date().toISOString(),
+      amountReceivedPence: 0,
+      paymentVerified: false,
+      verifiedAt: null
+    };
+
+    await saveChristmasRegistration(
+      registration,
+      encryptionKey
+    );
+
+    res.status(201).json({
+      message: 'Registration received successfully. Your payment is awaiting verification.',
+      registrationId: registration.id
+    });
+
+  } catch (error) {
+    if (
+      isRecord(error) &&
+      (error['code'] === '23505' ||
+        (error['code'] === 'ERR_SQLITE_ERROR' &&
+          error['errcode'] === 2067))
+    ) {
+      res.status(409).json({
+        message: 'A registration already exists for this membership ID.'
+      });
+      return;
+    }
+
+    next(error);
+  }
+});
+
 app.post('/api/membership-lookup', async (req, res, next) => {
   if (!isRecord(req.body) || typeof req.body['membershipNumber'] !== 'string') {
     res.status(400).json({ message: 'Enter a valid membership number.' });
@@ -1762,7 +2129,13 @@ app.post('/api/membership-lookup', async (req, res, next) => {
     const renewed = await isMembershipRenewedCurrent(normalizedMembershipNumber);
     res.setHeader('Cache-Control', 'no-store');
     const member = membershipDirectory[normalizedMembershipNumber];
-    if (!member) {
+    const encryptionKey = getEncryptionKey();
+    const hasStorage = Boolean(encryptionKey && hasPersistentStorageConfigured());
+    const profile =
+      hasStorage && encryptionKey
+        ? await getMembershipDirectoryProfile(encryptionKey, normalizedMembershipNumber)
+        : undefined;
+    if (!member && !profile) {
       res.status(404).json({
         message: 'No member found for that number.',
         renewed,
@@ -1770,19 +2143,68 @@ app.post('/api/membership-lookup', async (req, res, next) => {
       return;
     }
 
-    const encryptionKey = getEncryptionKey();
-    const profile =
-      encryptionKey && hasPersistentStorageConfigured()
-        ? await getMembershipDirectoryProfile(encryptionKey, normalizedMembershipNumber)
-        : undefined;
-    res.json({
-      names: getMembershipNames(
+    const [contactUpdates, storedRegistrations] = hasStorage && encryptionKey
+      ? await Promise.all([
+          getContactDetailsUpdates(encryptionKey),
+          getRegistrations(),
+        ])
+      : [[], []];
+    const membershipContactUpdates = contactUpdates.filter(
+      (update) =>
+        update.membershipNumber.trim().replace(/^0+(?=\d)/, '') ===
         normalizedMembershipNumber,
-        member.names,
-        profile?.membershipType === 'family' ? profile.spouseName : undefined,
-        profile?.membershipType === 'family'
-          ? profile.children.map((child) => child.name)
-          : [],
+    );
+    const registrations = encryptionKey
+      ? storedRegistrations
+          .map((row) => readRegistration(row, encryptionKey))
+          .filter(
+            (registration) =>
+              registration.membershipNumber.trim().replace(/^0+(?=\d)/, '') ===
+              normalizedMembershipNumber,
+          )
+      : [];
+    const newestText = (
+      ...sources: { createdAt: string; value: string | undefined }[]
+    ): string =>
+      sources
+        .filter((source) => source.value?.trim())
+        .sort((left, right) => right.createdAt.localeCompare(left.createdAt))[0]
+        ?.value?.trim() ?? '';
+    const names = getMembershipNames(
+      normalizedMembershipNumber,
+      profile?.membershipHolderName
+        ? [profile.membershipHolderName]
+        : member?.names ?? [],
+      profile?.membershipType === 'family' ? profile.spouseName : undefined,
+      profile?.membershipType === 'family'
+        ? profile.children.map((child) => child.name)
+        : [],
+    );
+    res.json({
+      names,
+      memberName: newestText(
+        { createdAt: profile?.createdAt ?? '', value: profile?.membershipHolderName },
+        ...membershipContactUpdates.map((update) => ({
+          createdAt: update.createdAt,
+          value: update.name,
+        })),
+        ...registrations.map((registration) => ({
+          createdAt: registration.createdAt,
+          value: registration.name,
+        })),
+        { createdAt: '', value: member?.names[0] },
+      ) || names[0] || '',
+      email: newestText(
+        { createdAt: profile?.createdAt ?? '', value: profile?.email },
+        ...membershipContactUpdates.map((update) => ({
+          createdAt: update.createdAt,
+          value: update.email,
+        })),
+        ...registrations.map((registration) => ({
+          createdAt: registration.createdAt,
+          value: registration.email,
+        })),
+        { createdAt: '', value: member?.email },
       ),
       renewed,
     });
@@ -2302,6 +2724,140 @@ app.get('/api/admin/registrations', adminAuthentication, async (_req, res, next)
     next(error);
   }
 });
+app.get('/api/admin/christmas-registration', adminAuthentication,  async (_req, res, next) => {
+    try {
+      const encryptionKey = getEncryptionKey();
+
+      if (!encryptionKey || !hasPersistentStorageConfigured()) {
+        res.status(503).json({
+          message: 'Secure storage is not configured.'
+        });
+        return;
+      }
+      await ensureChristmasSchema();
+      const rows: Record<string, unknown>[] = process.env['DATABASE_URL']
+        ? await getNeonSql()`
+            SELECT
+              id,
+              registration_data,
+              amount_received_pence,
+              payment_verified,
+              verified_at
+            FROM christmas_registrations
+            ORDER BY created_at DESC
+          `
+        : getSqliteDatabase()
+            .prepare(
+              `SELECT
+                id,
+                registration_data,
+                amount_received_pence,
+                payment_verified,
+                verified_at
+              FROM christmas_registrations
+              ORDER BY created_at DESC`,
+            )
+            .all();
+      const registrations = rows.map((row) => {
+        const registration = decryptJson(
+          String(row['registration_data']),
+          encryptionKey
+        ) as ChristmasRegistration;
+        return {
+          ...registration,
+          id: String(row['id']),
+          amountReceivedPence:
+            Number(row['amount_received_pence']),
+          paymentVerified:
+            row['payment_verified'] === true ||
+            Number(row['payment_verified']) === 1,
+          verifiedAt:
+            row['verified_at'] ?? null
+        };
+      });
+
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(registrations);
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+app.patch('/api/admin/christmas-registration',
+  adminAuthentication,
+  async (req, res, next) => {
+    try {
+      res.setHeader('Cache-Control', 'no-store');
+
+      const { id, amountReceivedPence,
+        paymentVerified } = req.body ?? {};
+
+      if (
+        typeof id !== 'string' ||
+        !id.trim() ||
+        !Number.isInteger(amountReceivedPence) ||
+        amountReceivedPence < 0 ||
+        amountReceivedPence > 2147483647 ||
+        typeof paymentVerified !== 'boolean' ||
+        (paymentVerified && amountReceivedPence === 0)
+      ) {
+        res.status(400).json({
+          message: 'Invalid payment details.'
+        });
+        return;
+      }
+
+      await ensureChristmasSchema();
+
+      const verifiedAt = paymentVerified
+        ? new Date().toISOString()
+        : null;
+
+      const updated = process.env['DATABASE_URL']
+        ? (await getNeonSql()`
+            UPDATE christmas_registrations
+            SET
+              amount_received_pence = ${amountReceivedPence},
+              payment_verified = ${paymentVerified},
+              verified_at = ${verifiedAt}
+            WHERE id = ${id}
+            RETURNING id
+          `).length > 0
+        : getSqliteDatabase()
+            .prepare(
+              `UPDATE christmas_registrations
+               SET
+                 amount_received_pence = ?,
+                 payment_verified = ?,
+                 verified_at = ?
+               WHERE id = ?`,
+            )
+            .run(
+              amountReceivedPence,
+              paymentVerified ? 1 : 0,
+              verifiedAt,
+              id,
+            ).changes > 0;
+
+      if (!updated) {
+        res.status(404).json({
+          message: 'Registration not found.'
+        });
+        return;
+      }
+
+      res.json({
+        message: 'Payment details updated.',
+        amountReceivedPence,
+        paymentVerified,
+        verifiedAt
+      });
+
+    } catch (error) {
+      next(error);
+    }
+  }
+);
 
 app.get('/api/admin/members', adminAuthentication, async (_req, res, next) => {
   try {

@@ -2,6 +2,12 @@
   "buildCommand": "npm run build",
   "outputDirectory": "dist/mas/browser",
   "functions": {
+    "api/christmas-registration.mjs": {
+  "includeFiles": "dist/mas/**"
+},
+"api/admin/christmas-registration.mjs": {
+  "includeFiles": "dist/mas/**"
+},
     "api/[...path].mjs": {
       "includeFiles": "dist/mas/**"
     },
@@ -38,11 +44,5 @@
     "api/cron/clear-registrations.mjs": {
       "includeFiles": "dist/mas/**"
     }
-  },
-  "crons": [
-    {
-      "path": "/api/cron/clear-registrations",
-      "schedule": "0 3 * * *"
-    }
-  ]
+  }
 }
