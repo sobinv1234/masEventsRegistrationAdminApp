@@ -1,0 +1,204 @@
+<div *ngIf="!loggedIn" class="login-required">
+
+  <h1>MAS Admin Dashboard</h1>
+
+  <p>Please sign in to access the Christmas
+     and New Year registration dashboard.</p>
+
+  <a routerLink="/admin">
+    Go to Admin Login
+  </a>
+
+</div>
+
+<div class="dashboard-container" *ngIf="loggedIn">
+<nav class="admin-navigation">
+
+  <a routerLink="/admin">
+    ← Back to Admin Home
+  </a>
+
+  <button type="button" (click)="signOut()">
+    Sign Out
+  </button>
+
+</nav>
+
+  <header class="dashboard-header">
+    <h1>🎄 MAS Christmas & New Year 2027</h1>
+    <h2>Registration & Payment Dashboard</h2>
+    <p>9th January 2027</p>
+    <p>Development Preview - Sample Data Only</p>
+  </header>
+
+  <div class="summary-grid">
+
+    <div class="summary-card">
+      <h3>Family Registrations</h3>
+      <strong>{{ totalFamilies }}</strong>
+    </div>
+
+    <div class="summary-card">
+      <h3>Total Headcount</h3>
+      <strong>{{ totalHeadcount }}</strong>
+    </div>
+
+    <div class="summary-card confirmed">
+      <h3>Confirmed Headcount</h3>
+      <strong>{{ confirmedHeadcount }}</strong>
+    </div>
+
+    <div class="summary-card">
+      <h3>Children Under 5</h3>
+      <strong>{{ totalChildrenUnder5 }}</strong>
+    </div>
+
+    <div class="summary-card">
+      <h3>Expected Income</h3>
+      <strong>{{ expectedIncome | currency:'GBP' }}</strong>
+    </div>
+
+    <div class="summary-card">
+      <h3>Recorded Payments</h3>
+      <strong>{{ receivedIncome | currency:'GBP' }}</strong>
+    </div>
+
+    <div class="summary-card confirmed">
+      <h3>Verified Payments</h3>
+      <strong>{{ verifiedIncome | currency:'GBP' }}</strong>
+    </div>
+
+    <div class="summary-card pending">
+      <h3>Outstanding Amount</h3>
+      <strong>{{ outstandingAmount | currency:'GBP' }}</strong>
+    </div>
+
+    <div class="summary-card pending">
+      <h3>Pending Families</h3>
+      <strong>{{ pendingFamilies }}</strong>
+    </div>
+
+  </div>
+
+  <section class="registrations-panel">
+
+    <h2>Family Registration Records</h2>
+
+    <div class="toolbar">
+
+      <input type="search"
+             [(ngModel)]="searchText"
+             placeholder="Search membership ID or name">
+
+      <select [(ngModel)]="statusFilter">
+        <option value="all">All Registrations</option>
+        <option value="verified">Confirmed</option>
+        <option value="pending">Pending</option>
+      </select>
+
+      <button type="button"
+        (click)="downloadCSV()"
+        [disabled]="registrations.length === 0">
+         Download CSV
+    </button>
+
+
+    </div>
+
+    <p>
+      Showing {{ filteredRegistrations.length }}
+      of {{ totalFamilies }} registrations
+    </p>
+
+    <div class="table-wrapper">
+
+      <table>
+
+        <thead>
+          <tr>
+            <th>Membership ID</th>
+            <th>Member Name</th>
+            <th>Aged 5+</th>
+            <th>Under 5</th>
+            <th>Headcount</th>
+            <th>Expected Payment</th>
+            <th>Payment Reference</th>
+            <th>Amount Received</th>
+            <th>Payment Verified</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+
+        <tbody>
+
+          <tr *ngFor="let r of filteredRegistrations">
+
+            <td>{{ r.memberId }}</td>
+
+            <td>{{ r.fullName }}</td>
+
+            <td>{{ r.paidAttendees }}</td>
+
+            <td>{{ r.childrenUnder5 }}</td>
+
+            <td>{{ getHeadcount(r) }}</td>
+
+            <td>
+              {{ getExpectedAmount(r) | currency:'GBP' }}
+            </td>
+
+            <td>{{ r.paymentReference }}</td>
+
+            <td>
+            <div class="payment-input">
+            <span>£</span>
+
+    <input type="number"
+           [ngModel]="r.amountReceived"
+           (ngModelChange)="updatePaymentAmount(r, $event)"
+           min="0"
+           step="0.01"
+           [disabled]="isLoading"
+           aria-label="Amount received">
+  </div>
+</td>
+
+<td>
+  <label class="verification-control">
+
+    <input type="checkbox"
+           [ngModel]="r.paymentVerified"
+           (ngModelChange)="verifyPayment(r, $event)"
+           [disabled]="isLoading || r.amountReceived <= 0">
+           Verified
+</label>
+</td>
+
+
+            <td>
+              <span class="status"
+                    [class.verified]="isConfirmed(r)"
+                    [class.unverified]="!isConfirmed(r)">
+
+                {{ isConfirmed(r) ? 'Confirmed' : 'Pending' }}
+
+              </span>
+            </td>
+
+          </tr>
+
+          <tr *ngIf="filteredRegistrations.length === 0">
+            <td colspan="10">
+              No matching registrations found.
+            </td>
+          </tr>
+
+        </tbody>
+
+      </table>
+
+    </div>
+
+  </section>
+
+</div>

@@ -1,0 +1,148 @@
+:host {
+  display: block;
+  font-family: 'Segoe UI', Arial, sans-serif;
+}
+
+.festive-container {
+  min-height: 100vh;
+  padding: 30px 15px;
+  background:
+    radial-gradient(circle at 15% 20%,
+      rgba(255, 215, 100, 0.18), transparent 25%),
+    radial-gradient(circle at 85% 30%,
+      rgba(255, 215, 100, 0.15), transparent 25%),
+    linear-gradient(135deg, #062b20, #124d38, #081e18);
+}
+
+.event-header {
+  text-align: center;
+  color: #f5d78e;
+  margin-bottom: 30px;
+
+  h1 {
+    font-size: 32px;
+    margin-bottom: 10px;
+    text-shadow: 0 0 15px rgba(255, 215, 100, 0.4);
+  }
+
+  h2 {
+    color: #ffffff;
+    font-size: 22px;
+  }
+
+  p {
+    margin: 8px 0;
+  }
+}
+
+.registration-card {
+  max-width: 600px;
+  margin: auto;
+  padding: 30px;
+  background: #fffaf0;
+  border: 2px solid #d4af37;
+  border-radius: 18px;
+  box-shadow: 0 10px 35px rgba(0, 0, 0, 0.3);
+  color: #183c2e;
+
+  h2 {
+    text-align: center;
+    color: #8b2030;
+  }
+
+  h3 {
+    margin-top: 25px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid #d4af37;
+    color: #8b2030;
+  }
+}
+
+label {
+  display: block;
+  font-weight: 600;
+  margin: 15px 0 7px;
+}
+
+input:not([type='checkbox']) {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 12px;
+  border: 1px solid #c8c8c8;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #183c2e;
+  font-size: 16px;
+
+  &:focus {
+    outline: 2px solid #d4af37;
+    border-color: #d4af37;
+  }
+}
+
+.summary {
+  margin-top: 25px;
+  padding: 18px;
+  border-radius: 12px;
+  background: #123d30;
+  color: #ffffff;
+
+  p {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+  }
+
+  strong {
+    color: #f5d78e;
+    font-size: 22px;
+  }
+}
+
+.confirmation {
+  margin: 20px 0;
+
+  label {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    font-weight: normal;
+  }
+
+  input {
+    accent-color: #124d38;
+    flex-shrink: 0;
+  }
+}
+
+button {
+  width: 100%;
+  padding: 15px;
+  background: #8b2030;
+  color: #ffffff;
+  border: 1px solid #d4af37;
+  border-radius: 10px;
+  font-size: 17px;
+  font-weight: bold;
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    background: #a52a3a;
+  }
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+}
+
+@media (max-width: 600px) {
+  .registration-card {
+    padding: 20px;
+  }
+
+  .event-header h1 {
+    font-size: 25px;
+  }
+}

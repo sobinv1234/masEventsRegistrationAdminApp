@@ -1,0 +1,109 @@
+<div class="festive-container">
+
+  <header class="event-header">
+    <h1>🎄 MAS Christmas & New Year 2027 🎉</h1>
+    <p>Malayalee Association of Southampton</p>
+    <h2>9th January 2027</h2>
+    <p>Registration closes on 31st December 2026</p>
+    <p>Exclusively for MAS Members</p>
+  </header>
+
+  <div class="registration-card">
+
+    <h2>Family Registration</h2>
+
+    <form #registrationForm="ngForm">
+
+      <label>MAS Membership ID</label>
+      <input type="text"
+             name="memberId"
+             [(ngModel)]="memberId"
+             placeholder="Enter membership ID"
+             required>
+
+      <label>Full Name</label>
+      <input type="text"
+             name="fullName"
+             [(ngModel)]="fullName"
+             required>
+
+      <label>Mobile Number</label>
+      <input type="tel"
+             name="mobileNumber"
+             [(ngModel)]="mobileNumber"
+             required>
+
+      <label>Email Address</label>
+      <input type="email"
+             name="email"
+             [(ngModel)]="email"
+             email
+             required>
+
+      <h3>Attendee Details</h3>
+
+      <label>Adults and children aged 5+
+        (£20 per person)
+      </label>
+
+      <input type="number"
+             name="paidAttendees"
+             [(ngModel)]="paidAttendees"
+             min="1"
+             step="1"
+             required>
+
+      <label>Children under 5 (Free)</label>
+
+      <input type="number"
+             name="childrenUnder5"
+             [(ngModel)]="childrenUnder5"
+             min="0"
+             step="1"
+             required>
+
+      <div class="summary">
+        <p>Total Headcount:
+          <strong>{{ totalHeadcount }}</strong>
+        </p>
+
+        <p>Total Amount Payable:
+          <strong>{{ totalAmount | currency:'GBP' }}</strong>
+        </p>
+      </div>
+      <h3>Payment Details</h3>
+      <p>Please transfer the total amount
+         to the MAS bank account.</p>
+      <label>Bank Transfer Reference</label>
+      <input type="text"
+             name="paymentReference"
+             [(ngModel)]="paymentReference"
+             required>
+      <div class="confirmation">
+        <label>
+          <input type="checkbox"
+                 name="paymentConfirmed"
+                 [(ngModel)]="paymentConfirmed"
+                 required>
+
+          I confirm that I have transferred
+          the full registration amount.
+        </label>
+      </div>
+     <button  type="button"
+     (click)="submitRegistration()"
+     [disabled]="registrationForm.invalid ||
+     isSubmitting || submissionSuccess">
+  {{ isSubmitting ? 'Submitting...' : 'Submit Registration' }}
+</button>
+
+<p *ngIf="errorMessage" class="error-message" role="alert">
+  {{ errorMessage }}
+</p>
+
+<p *ngIf="successMessage" class="success-message" role="status">
+  {{ successMessage }}
+</p>
+    </form>
+  </div>
+</div>

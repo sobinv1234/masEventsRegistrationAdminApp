@@ -6,6 +6,8 @@ import { MembershipRenewalsDashboard } from './membership-renewals-dashboard/mem
 import { ContactDetailsForm } from './contact-details/contact-details';
 import { ContactDetailsDashboard } from './contact-details-dashboard/contact-details-dashboard';
 import { DashboardHome } from './dashboard-home/dashboard-home';
+import { XmasNewyearRegistration} from './xmasnewyear-registration/xmasnewyear-registration';
+import { XmasNewyearDashboard} from './xmasnewyear-dashboard/xmasnewyear-dashboard';
 
 export const routes: Routes = [
   { path: '', component: Registration },
@@ -15,5 +17,7 @@ export const routes: Routes = [
   { path: 'admin/board-games', component: AdminDashboard },
   { path: 'admin/renewals', component: MembershipRenewalsDashboard },
   { path: 'admin/contact-details', component: ContactDetailsDashboard },
+  { path: 'christmas-new-year', component: XmasNewyearRegistration},
+  { path: 'admin/christmas-new-year', component: XmasNewyearDashboard},
   { path: '**', redirectTo: '' },
-];
+  ];
