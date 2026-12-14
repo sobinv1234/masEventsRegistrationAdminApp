@@ -29,10 +29,9 @@ export class XmasNewyearDashboard
 implements OnInit{
     private readonly adminSession = inject(AdminSession)
     get loggedIn(): boolean {
-        return
-        this.adminSession.isAuthenticated;
+        return this.adminSession.isAuthenticated;
     }
-    signout(): void {
+    signOut(): void {
         this.adminSession.signOut();
     }
 
