@@ -18,18 +18,14 @@
         name="memberId"
         [(ngModel)]="memberId"
         (ngModelChange)="onMemberIdChanged()"
+        (blur)="lookupMemberById()"
         placeholder="Enter membership ID"
         autocomplete="off"
         required
       >
-      <button
-        class="lookup-button"
-        type="button"
-        [disabled]="isLookingUpMember || !memberId.trim()"
-        (click)="lookupMemberById()"
-      >
-        {{ isLookingUpMember ? 'Searching…' : 'Find member details' }}
-      </button>
+      <p *ngIf="isLookingUpMember" class="lookup-message" aria-live="polite">
+        Searching member details...
+      </p>
       <p *ngIf="membershipLookupMessage" class="lookup-message" aria-live="polite">
         {{ membershipLookupMessage }}
       </p>
@@ -40,22 +36,19 @@
         type="tel"
         name="mobileNumber"
         [(ngModel)]="mobileNumber"
+        (ngModelChange)="onMobileChanged()"
+        (blur)="lookupMembershipByPhone()"
         placeholder="Enter mobile number"
         autocomplete="tel"
         required
       >
-      <button
-        class="lookup-button"
-        type="button"
-        [disabled]="isLookingUpPhone || !mobileNumber.trim()"
-        (click)="lookupMembershipByPhone()"
-      >
-        {{ isLookingUpPhone ? 'Searching…' : 'Find membership by mobile' }}
-      </button>
+      <p *ngIf="isLookingUpPhone" class="lookup-message" aria-live="polite">
+        Searching memberships...
+      </p>
       <p *ngIf="phoneLookupMessage" class="lookup-message" aria-live="polite">
         {{ phoneLookupMessage }}
       </p>
-      <div *ngIf="phoneMatches.length > 1">
+      <div *ngIf="showPhoneMembershipOptions">
         <label for="phoneMembership">Select the membership number</label>
         <select
           id="phoneMembership"

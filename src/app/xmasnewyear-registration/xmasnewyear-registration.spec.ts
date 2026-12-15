@@ -12,6 +12,24 @@ describe('XmasNewyearRegistration', () => {
     }).compileComponents();
   });
 
+  it('looks up member details automatically on blur without lookup buttons', () => {
+    const fixture = TestBed.createComponent(XmasNewyearRegistration);
+    const component = fixture.componentInstance;
+    component.memberId = '239';
+    const memberLookup = spyOn(component, 'lookupMemberById').and.resolveTo();
+    const phoneLookup = spyOn(component, 'lookupMembershipByPhone').and.resolveTo();
+    fixture.detectChanges();
+
+    fixture.nativeElement.querySelector('[name="memberId"]')
+      .dispatchEvent(new Event('blur'));
+    fixture.nativeElement.querySelector('[name="mobileNumber"]')
+      .dispatchEvent(new Event('blur'));
+
+    expect(memberLookup).toHaveBeenCalled();
+    expect(phoneLookup).toHaveBeenCalled();
+    expect(fixture.nativeElement.querySelector('.lookup-button')).toBeNull();
+  });
+
   it('fills member name and email from a membership-number lookup', async () => {
     const fixture = TestBed.createComponent(XmasNewyearRegistration);
     const component = fixture.componentInstance;
@@ -63,12 +81,36 @@ describe('XmasNewyearRegistration', () => {
 
     await component.lookupMembershipByPhone();
 
-    expect(component.memberId).toBe('');
+    expect(component.memberId).toBe('old-id');
     expect(component.phoneMatches.length).toBe(2);
+    expect(component.showPhoneMembershipOptions).toBeTrue();
     component.selectPhoneMembership('240');
     expect(component.memberId).toBe('240');
     expect(component.fullName).toBe('Second Member');
     expect(component.email).toBe('second@example.test');
+  });
+
+  it('keeps entered membership details when phone lookup finds no records', async () => {
+    const fixture = TestBed.createComponent(XmasNewyearRegistration);
+    const component = fixture.componentInstance;
+    component.memberId = '239';
+    component.fullName = 'Member Name';
+    component.mobileNumber = '07123456789';
+    component.email = 'member@example.test';
+    spyOn(globalThis, 'fetch').and.resolveTo(
+      new Response(JSON.stringify({
+        message: 'No member found for that mobile number.',
+      }), {
+        status: 404,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+
+    await component.lookupMembershipByPhone();
+
+    expect(component.memberId).toBe('239');
+    expect(component.fullName).toBe('Member Name');
+    expect(component.email).toBe('member@example.test');
   });
 
   it('submits the membership number as the registration key', async () => {

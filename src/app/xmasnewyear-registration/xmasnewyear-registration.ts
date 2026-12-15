@@ -51,6 +51,17 @@ export class XmasNewyearRegistration {
     return this.paidAttendees * this.ticketPrice;
   }
 
+  get showPhoneMembershipOptions(): boolean {
+    if (this.phoneMatches.length > 1) {
+      return true;
+    }
+
+    return this.phoneMatches.length === 1 &&
+      Boolean(this.memberId.trim()) &&
+      this.normalizeMembershipNumber(this.memberId) !==
+        this.normalizeMembershipNumber(this.phoneMatches[0].membershipNumber);
+  }
+
   onMemberIdChanged(): void {
     this.memberLookupRequest += 1;
     this.phoneLookupRequest += 1;
@@ -59,7 +70,16 @@ export class XmasNewyearRegistration {
     this.phoneMatches = [];
     this.selectedPhoneMembership = '';
     this.membershipLookupMessage = '';
+    this.phoneLookupMessage = '';
     this.clearAutoFilledDetails();
+  }
+
+  onMobileChanged(): void {
+    this.phoneLookupRequest += 1;
+    this.isLookingUpPhone = false;
+    this.phoneMatches = [];
+    this.selectedPhoneMembership = '';
+    this.phoneLookupMessage = '';
   }
 
   async lookupMemberById(): Promise<void> {
@@ -141,15 +161,14 @@ export class XmasNewyearRegistration {
 
   async lookupMembershipByPhone(): Promise<void> {
     const phone = this.mobileNumber.trim();
-    if (phone.replace(/\D/g, '').length < 7 || this.isLookingUpPhone) {
+    if (!phone || this.isLookingUpPhone) {
+      return;
+    }
+    if (phone.replace(/\D/g, '').length < 7) {
       this.phoneLookupMessage = 'Enter a valid mobile number to search.';
       return;
     }
 
-    this.memberLookupRequest += 1;
-    this.isLookingUpMember = false;
-    this.clearAutoFilledDetails();
-    this.memberId = '';
     const requestId = ++this.phoneLookupRequest;
     this.isLookingUpPhone = true;
     this.phoneLookupMessage = '';
@@ -199,10 +218,31 @@ export class XmasNewyearRegistration {
 
       this.phoneMatches = result.matches;
       if (this.phoneMatches.length === 1) {
-        this.selectPhoneMembership(this.phoneMatches[0].membershipNumber);
+        const match = this.phoneMatches[0];
+        const currentMembershipNumber =
+          this.normalizeMembershipNumber(this.memberId);
+        if (
+          !currentMembershipNumber ||
+          currentMembershipNumber ===
+            this.normalizeMembershipNumber(match.membershipNumber)
+        ) {
+          this.selectPhoneMembership(match.membershipNumber);
+        } else {
+          this.phoneLookupMessage =
+            'This mobile number matches a different membership. Select it below if you want to use that membership.';
+        }
       } else if (this.phoneMatches.length > 1) {
-        this.phoneLookupMessage =
-          'More than one membership uses this mobile number. Select the correct membership number.';
+        const currentMatch = this.phoneMatches.find(
+          (match) =>
+            this.normalizeMembershipNumber(match.membershipNumber) ===
+            this.normalizeMembershipNumber(this.memberId),
+        );
+        if (currentMatch) {
+          this.selectPhoneMembership(currentMatch.membershipNumber);
+        } else {
+          this.phoneLookupMessage =
+            'More than one membership uses this mobile number. Select the correct membership number.';
+        }
       } else {
         this.phoneLookupMessage =
           'No membership was found for this mobile number. Enter your membership number instead.';
@@ -233,6 +273,7 @@ export class XmasNewyearRegistration {
     }
 
     this.memberLookupRequest += 1;
+    this.isLookingUpMember = false;
     this.clearAutoFilledDetails();
     this.memberId = match.membershipNumber;
     const name = match.membershipHolderName?.trim() || match.names[0]?.trim() || '';
@@ -337,5 +378,9 @@ export class XmasNewyearRegistration {
     }
     this.autoFilledName = '';
     this.autoFilledEmail = '';
+  }
+
+  private normalizeMembershipNumber(value: string): string {
+    return value.trim().replace(/^0+(?=\d)/, '');
   }
 }
