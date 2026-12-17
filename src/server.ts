@@ -2089,7 +2089,38 @@ app.post('/api/christmas-registration', async (req, res, next) => {
       registration,
       encryptionKey
     );
+try {
+  const transporter = createEmailTransporter();
 
+  if (transporter) {
+    await transporter.sendMail({
+      from: process.env['SMTP_FROM'] ||
+            process.env['SMTP_USER'],
+      to: 'masouthampton@gmail.com',
+      subject: 'New MAS Christmas & New Year 2027 Registration',
+      text: [
+        'A new Christmas & New Year registration has been received.',
+        '',
+        `Registration ID: ${registration.id}`,
+        `Membership ID: ${registration.membershipId}`,
+        `Paid attendees: ${registration.paidAttendees}`,
+        `Children under 5: ${registration.childrenUnder5}`,
+        `Total headcount: ${registration.paidAttendees + registration.childrenUnder5}`,
+        `Amount due: £${(registration.amountDuePence / 100).toFixed(2)}`,
+        'Payment status: Awaiting verification',
+        '',
+        'Please verify the payment through the MAS admin dashboard.'
+      ].join('\n')
+    });
+  } else {
+    console.error('Christmas registration email transporter unavailable.');
+  }
+} catch (emailError) {
+  console.error(
+    'Christmas registration email failed:',
+    emailError
+  );
+}
     res.status(201).json({
       message: 'Registration received successfully. Your payment is awaiting verification.',
       registrationId: registration.id
