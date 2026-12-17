@@ -52,6 +52,26 @@ describe('XmasNewyearRegistration', () => {
     expect(component.email).toBe('member@example.test');
   });
 
+  it('shows a friendly message for a non-JSON lookup response', async () => {
+    const component = TestBed.createComponent(XmasNewyearRegistration).componentInstance;
+    component.memberId = '239';
+    spyOn(globalThis, 'fetch').and.resolveTo(new Response('The page could not be found', { status: 404 }));
+    await component.lookupMemberById();
+    expect(component.membershipLookupMessage).toContain('unexpected response');
+    expect(component.isLookingUpMember).toBeFalse();
+  });
+
+  it('does not erase manually entered details when lookup returns empty fields', async () => {
+    const component = TestBed.createComponent(XmasNewyearRegistration).componentInstance;
+    component.memberId = '239';
+    component.fullName = 'Manual Name';
+    component.email = 'manual@example.test';
+    spyOn(globalThis, 'fetch').and.resolveTo(new Response(JSON.stringify({ names: [], email: '', renewed: true })));
+    await component.lookupMemberById();
+    expect(component.fullName).toBe('Manual Name');
+    expect(component.email).toBe('manual@example.test');
+  });
+
   it('requires a membership selection when a phone matches several members', async () => {
     const fixture = TestBed.createComponent(XmasNewyearRegistration);
     const component = fixture.componentInstance;

@@ -99,7 +99,7 @@ export class XmasNewyearRegistration {
         body: JSON.stringify({ membershipNumber }),
         cache: 'no-store',
       });
-      const result = await response.json() as {
+      const result = await this.readJson(response) as {
         message?: unknown;
         names?: unknown;
         memberName?: unknown;
@@ -182,7 +182,7 @@ export class XmasNewyearRegistration {
         body: JSON.stringify({ phone }),
         cache: 'no-store',
       });
-      const result = await response.json() as {
+      const result = await this.readJson(response) as {
         message?: unknown;
         matches?: unknown;
       };
@@ -334,13 +334,13 @@ export class XmasNewyearRegistration {
           paymentConfirmed: this.paymentConfirmed,
         }),
       });
-      const result = await response.json() as { message?: unknown };
+      const result = await this.readJson(response) as { message?: unknown };
 
       if (!response.ok) {
         this.errorMessage =
           typeof result.message === 'string'
             ? result.message
-            : 'Registration failed. Please try again.';
+            : 'Registration failed. Please contact MAS if the problem continues.';
         return;
       }
 
@@ -362,11 +362,28 @@ export class XmasNewyearRegistration {
     }
   }
 
+  private async readJson(response: Response): Promise<Record<string, unknown>> {
+    let result: unknown;
+    try {
+      result = await response.json();
+    } catch {
+      throw new Error('The service returned an unexpected response. Please contact MAS if the problem continues.');
+    }
+    if (typeof result !== 'object' || result === null || Array.isArray(result)) {
+      throw new Error('The service returned invalid details. Please contact MAS.');
+    }
+    return result as Record<string, unknown>;
+  }
+
   private setMemberDetails(name: string, email: string): void {
-    this.fullName = name;
-    this.email = email;
-    this.autoFilledName = name;
-    this.autoFilledEmail = email;
+    if (name && (!this.fullName || this.fullName === this.autoFilledName)) {
+      this.fullName = name;
+      this.autoFilledName = name;
+    }
+    if (email && (!this.email || this.email === this.autoFilledEmail)) {
+      this.email = email;
+      this.autoFilledEmail = email;
+    }
   }
 
   private clearAutoFilledDetails(): void {

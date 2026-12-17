@@ -37,6 +37,12 @@
     },
     "api/cron/clear-registrations.mjs": {
       "includeFiles": "dist/mas/**"
+    },
+    "api/membership-lookup.mjs": {
+      "includeFiles": "dist/mas/**"
+    },
+    "api/membership-phone-lookup.mjs": {
+      "includeFiles": "dist/mas/**"
     }
   }
 }
