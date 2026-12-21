@@ -179,9 +179,13 @@ app.use((req, _res, next) => {
   const path =
     req.method === 'POST' &&
     req.path === '/api/christmas-registration' &&
-    (routeAlias === 'membership-lookup' ||
-      routeAlias === 'membership-phone-lookup')
-      ? `/api/${routeAlias}`
+    routeAlias === 'registrations'
+      ? '/api/registrations'
+      : req.method === 'POST' &&
+          req.path === '/api/christmas-registration' &&
+          (routeAlias === 'membership-lookup' ||
+            routeAlias === 'membership-phone-lookup')
+        ? `/api/${routeAlias}`
       : req.path === '/api/admin/contact-details-updates' &&
           routeAlias === 'clear-schedule'
         ? '/api/admin/contact-details-updates/clear-schedule'

@@ -3,6 +3,10 @@
   "outputDirectory": "dist/mas/browser",
   "rewrites": [
     {
+      "source": "/api/registrations",
+      "destination": "/api/christmas-registration?__route=registrations"
+    },
+    {
       "source": "/api/membership-lookup",
       "destination": "/api/christmas-registration?__route=membership-lookup"
     },
