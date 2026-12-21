@@ -1,6 +1,20 @@
 {
   "buildCommand": "npm run build",
   "outputDirectory": "dist/mas/browser",
+  "rewrites": [
+    {
+      "source": "/api/membership-lookup",
+      "destination": "/api/christmas-registration?__route=membership-lookup"
+    },
+    {
+      "source": "/api/membership-phone-lookup",
+      "destination": "/api/christmas-registration?__route=membership-phone-lookup"
+    },
+    {
+      "source": "/api/admin/contact-details-updates/clear-schedule",
+      "destination": "/api/admin/contact-details-updates?__route=clear-schedule"
+    }
+  ],
   "functions": {
     "api/christmas-registration.mjs": {
       "includeFiles": "dist/mas/**"

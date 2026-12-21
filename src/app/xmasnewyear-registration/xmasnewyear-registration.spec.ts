@@ -52,6 +52,25 @@ describe('XmasNewyearRegistration', () => {
     expect(component.email).toBe('member@example.test');
   });
 
+  it('shows a useful message when a lookup endpoint returns an HTML 404 page', async () => {
+    const component =
+      TestBed.createComponent(XmasNewyearRegistration).componentInstance;
+    component.memberId = '239';
+    spyOn(globalThis, 'fetch').and.resolveTo(
+      new Response('The page could not be found.', {
+        status: 404,
+        headers: { 'Content-Type': 'text/plain' },
+      }),
+    );
+
+    await component.lookupMemberById();
+
+    expect(component.membershipLookupMessage).toContain(
+      'unexpected response (HTTP 404)',
+    );
+    expect(component.membershipLookupMessage).not.toContain('Unexpected token');
+  });
+
   it('requires a membership selection when a phone matches several members', async () => {
     const fixture = TestBed.createComponent(XmasNewyearRegistration);
     const component = fixture.componentInstance;
@@ -140,5 +159,36 @@ describe('XmasNewyearRegistration', () => {
     expect(JSON.parse(fetchSpy.calls.mostRecent().args[1]?.body as string)).toEqual(
       jasmine.objectContaining({ memberId: '239' }),
     );
+  });
+
+  it('prevents resubmission when the server saved the registration but email notification failed', async () => {
+    const fixture = TestBed.createComponent(XmasNewyearRegistration);
+    const component = fixture.componentInstance;
+    component.memberId = '239';
+    component.fullName = 'Member Name';
+    component.mobileNumber = '07123456789';
+    component.email = 'member@example.test';
+    component.paidAttendees = 2;
+    component.paymentReference = 'TRANSFER-123';
+    component.paymentConfirmed = true;
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const form = fixture.debugElement.query(By.directive(NgForm)).injector.get(NgForm);
+    spyOn(globalThis, 'fetch').and.resolveTo(
+      new Response(JSON.stringify({
+        message: 'Your registration was saved, but MAS could not be notified by email.',
+        registrationSaved: true,
+      }), {
+        status: 502,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+
+    await component.submitRegistration(form);
+    fixture.detectChanges();
+
+    expect(component.registrationSaved).toBeTrue();
+    expect(fixture.nativeElement.querySelector('button[type="submit"]').disabled).toBeTrue();
+    expect(component.errorMessage).toContain('could not be notified by email');
   });
 });

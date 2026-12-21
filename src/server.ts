@@ -174,6 +174,24 @@ type ContactDetailsUpdate = {
 const app = express();
 const angularApp = new AngularNodeAppEngine();
 app.use(express.json({ limit: '10kb' }));
+app.use((req, _res, next) => {
+  const routeAlias = req.query['__route'];
+  const path =
+    req.method === 'POST' &&
+    req.path === '/api/christmas-registration' &&
+    (routeAlias === 'membership-lookup' ||
+      routeAlias === 'membership-phone-lookup')
+      ? `/api/${routeAlias}`
+      : req.path === '/api/admin/contact-details-updates' &&
+          routeAlias === 'clear-schedule'
+        ? '/api/admin/contact-details-updates/clear-schedule'
+        : null;
+
+  if (path) {
+    req.url = path;
+  }
+  next();
+});
 
 let database: SqliteDatabase | undefined;
 let neonSql: NeonQueryFunction<false, false> | undefined;
@@ -2042,10 +2060,17 @@ app.post('/api/christmas-registration', async (req, res, next) => {
   }
 
   const encryptionKey = getEncryptionKey();
+  const transporter = createEmailTransporter();
 
-  if (!encryptionKey || !hasPersistentStorageConfigured()) {
+  if (!encryptionKey || !hasPersistentStorageConfigured() || !transporter) {
+    const configurationIssues = getRegistrationConfigurationIssues();
+    if (process.env['VERCEL'] && !process.env['DATABASE_URL']) {
+      configurationIssues.push('DATABASE_URL');
+    }
     res.status(503).json({
-      message: 'Registration is currently unavailable.'
+      message: configurationIssues.length
+        ? `Registration is currently unavailable. Configure these Vercel environment variables: ${configurationIssues.join(', ')}.`
+        : 'Registration is currently unavailable.'
     });
     return;
   }
@@ -2089,6 +2114,42 @@ app.post('/api/christmas-registration', async (req, res, next) => {
       registration,
       encryptionKey
     );
+
+    try {
+      await transporter.sendMail({
+        from: process.env['SMTP_FROM'] || process.env['SMTP_USER'],
+        to: 'masouthampton@gmail.com',
+        subject: 'New MAS Christmas and New Year 2027 registration',
+        text: [
+          'A new MAS Christmas and New Year 2027 registration was received.',
+          '',
+          `Membership ID: ${registration.membershipId}`,
+          `Member name: ${registration.fullName}`,
+          `Mobile number: ${registration.mobileNumber}`,
+          `Email address: ${registration.email}`,
+          `Attendees aged 5+: ${registration.paidAttendees}`,
+          `Children under 5: ${registration.childrenUnder5}`,
+          `Total headcount: ${registration.paidAttendees + registration.childrenUnder5}`,
+          `Amount due: £${(registration.amountDuePence / 100).toFixed(2)}`,
+          `Payment reference: ${registration.paymentReference}`,
+          `Payment confirmed by submitter: ${registration.paymentConfirmed ? 'Yes' : 'No'}`,
+          `Registration ID: ${registration.id}`,
+          `Submitted at: ${registration.createdAt}`,
+        ].join('\n'),
+      });
+    } catch (error) {
+      console.error(
+        `Christmas registration email failed for registration ${registration.id}.`,
+        error,
+      );
+      res.status(502).json({
+        message:
+          'Your registration was saved, but MAS could not be notified by email. Please contact masouthampton@gmail.com and do not submit again.',
+        registrationSaved: true,
+        registrationId: registration.id,
+      });
+      return;
+    }
 
     res.status(201).json({
       message: 'Registration received successfully. Your payment is awaiting verification.',

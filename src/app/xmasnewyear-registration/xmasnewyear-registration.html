@@ -137,8 +137,14 @@
         </label>
       </div>
 
-      <button type="submit" [disabled]="isSubmitting || submissionSuccess">
-        {{ isSubmitting ? 'Submitting...' : 'Submit Registration' }}
+      <button type="submit" [disabled]="isSubmitting || registrationSaved">
+        {{
+          isSubmitting
+            ? 'Submitting...'
+            : registrationSaved
+              ? 'Registration saved'
+              : 'Submit Registration'
+        }}
       </button>
 
       <p *ngIf="errorMessage" class="error-message" role="alert">

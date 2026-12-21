@@ -34,6 +34,7 @@ export class XmasNewyearRegistration {
   paymentConfirmed = false;
   isSubmitting = false;
   submissionSuccess = false;
+  registrationSaved = false;
   successMessage = '';
   errorMessage = '';
   isLookingUpMember = false;
@@ -99,13 +100,7 @@ export class XmasNewyearRegistration {
         body: JSON.stringify({ membershipNumber }),
         cache: 'no-store',
       });
-      const result = await response.json() as {
-        message?: unknown;
-        names?: unknown;
-        memberName?: unknown;
-        email?: unknown;
-        renewed?: unknown;
-      };
+      const result = await this.readApiResponse(response, 'Membership lookup');
 
       if (
         requestId !== this.memberLookupRequest ||
@@ -116,28 +111,28 @@ export class XmasNewyearRegistration {
 
       if (!response.ok) {
         this.membershipLookupMessage =
-          typeof result.message === 'string'
-            ? result.message
-            : result.renewed === true
+          typeof result['message'] === 'string'
+            ? result['message']
+            : result['renewed'] === true
               ? 'Membership is current, but no contact details were found. Enter your details below.'
               : 'No member found for that membership number. Enter your details below.';
         return;
       }
 
       if (
-        !Array.isArray(result.names) ||
-        !result.names.every((name) => typeof name === 'string') ||
-        (result.memberName !== undefined && typeof result.memberName !== 'string') ||
-        (result.email !== undefined && typeof result.email !== 'string')
+        !Array.isArray(result['names']) ||
+        !result['names'].every((name) => typeof name === 'string') ||
+        (result['memberName'] !== undefined && typeof result['memberName'] !== 'string') ||
+        (result['email'] !== undefined && typeof result['email'] !== 'string')
       ) {
         throw new Error('The membership lookup returned invalid details.');
       }
 
       const name =
-        typeof result.memberName === 'string' && result.memberName.trim()
-          ? result.memberName.trim()
-          : result.names[0]?.trim() ?? '';
-      const email = typeof result.email === 'string' ? result.email.trim() : '';
+        typeof result['memberName'] === 'string' && result['memberName'].trim()
+          ? result['memberName'].trim()
+          : result['names'][0]?.trim() ?? '';
+      const email = typeof result['email'] === 'string' ? result['email'].trim() : '';
       this.setMemberDetails(name, email);
       this.membershipLookupMessage = name || email
         ? 'Member details found. Please check them before continuing.'
@@ -182,10 +177,7 @@ export class XmasNewyearRegistration {
         body: JSON.stringify({ phone }),
         cache: 'no-store',
       });
-      const result = await response.json() as {
-        message?: unknown;
-        matches?: unknown;
-      };
+      const result = await this.readApiResponse(response, 'Mobile lookup');
 
       if (requestId !== this.phoneLookupRequest || phone !== this.mobileNumber.trim()) {
         return;
@@ -193,15 +185,15 @@ export class XmasNewyearRegistration {
 
       if (!response.ok) {
         this.phoneLookupMessage =
-          typeof result.message === 'string'
-            ? result.message
+          typeof result['message'] === 'string'
+            ? result['message']
             : 'No membership was found for this mobile number.';
         return;
       }
 
       if (
-        !Array.isArray(result.matches) ||
-        !result.matches.every(
+        !Array.isArray(result['matches']) ||
+        !result['matches'].every(
           (match): match is MembershipMatch =>
             typeof match === 'object' &&
             match !== null &&
@@ -216,7 +208,7 @@ export class XmasNewyearRegistration {
         throw new Error('The mobile lookup returned invalid details.');
       }
 
-      this.phoneMatches = result.matches;
+      this.phoneMatches = result['matches'];
       if (this.phoneMatches.length === 1) {
         const match = this.phoneMatches[0];
         const currentMembershipNumber =
@@ -292,6 +284,7 @@ export class XmasNewyearRegistration {
 
     this.errorMessage = '';
     this.successMessage = '';
+    this.registrationSaved = false;
 
     if (registrationForm.invalid) {
       registrationForm.control.markAllAsTouched();
@@ -334,20 +327,22 @@ export class XmasNewyearRegistration {
           paymentConfirmed: this.paymentConfirmed,
         }),
       });
-      const result = await response.json() as { message?: unknown };
+      const result = await this.readApiResponse(response, 'Registration');
 
       if (!response.ok) {
+        this.registrationSaved = result['registrationSaved'] === true;
         this.errorMessage =
-          typeof result.message === 'string'
-            ? result.message
+          typeof result['message'] === 'string'
+            ? result['message']
             : 'Registration failed. Please try again.';
         return;
       }
 
       this.submissionSuccess = true;
+      this.registrationSaved = true;
       this.successMessage =
-        typeof result.message === 'string'
-          ? result.message
+        typeof result['message'] === 'string'
+          ? result['message']
           : 'Registration submitted successfully.';
     } catch (error) {
       this.errorMessage =
@@ -382,5 +377,33 @@ export class XmasNewyearRegistration {
 
   private normalizeMembershipNumber(value: string): string {
     return value.trim().replace(/^0+(?=\d)/, '');
+  }
+
+  private async readApiResponse(
+    response: Response,
+    operation: string,
+  ): Promise<Record<string, unknown>> {
+    const contentType = response.headers.get('content-type')?.toLowerCase() ?? '';
+    if (!contentType.includes('application/json')) {
+      throw new Error(
+        `${operation} service returned an unexpected response (HTTP ${response.status}). Please try again later.`,
+      );
+    }
+
+    let result: unknown;
+    try {
+      result = await response.json();
+    } catch {
+      throw new Error(
+        `${operation} service returned invalid data (HTTP ${response.status}). Please try again later.`,
+      );
+    }
+
+    if (typeof result !== 'object' || result === null || Array.isArray(result)) {
+      throw new Error(
+        `${operation} service returned invalid data (HTTP ${response.status}). Please try again later.`,
+      );
+    }
+    return result as Record<string, unknown>;
   }
 }
