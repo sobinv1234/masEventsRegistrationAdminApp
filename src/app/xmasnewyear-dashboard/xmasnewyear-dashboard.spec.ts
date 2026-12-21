@@ -80,4 +80,47 @@ describe('XmasNewyearDashboard', () => {
 
     expect(component.filteredRegistrations).toHaveSize(1);
   });
+
+  it('requires confirmation before deleting all registrations and clears the dashboard on success', async () => {
+    const fixture = TestBed.createComponent(XmasNewyearDashboard);
+    const component = fixture.componentInstance;
+    TestBed.inject(AdminSession).authorization = 'Basic test';
+    component.registrations = [
+      {
+        id: 'registration-id',
+        memberId: '239',
+        fullName: 'Test Member',
+        mobileNumber: '07123456789',
+        email: 'member@example.test',
+        paidAttendees: 1,
+        childrenUnder5: 0,
+        paymentReference: 'TRANSFER-123',
+        amountReceived: 20,
+        paymentVerified: true,
+        verifiedAt: null,
+      },
+    ];
+    const fetchSpy = spyOn(globalThis, 'fetch').and.resolveTo(
+      new Response(JSON.stringify({ deletedCount: 1 }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+
+    component.requestDeleteAll();
+    expect(component.showDeleteAllConfirmation).toBeTrue();
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    await component.deleteAllRegistrations();
+
+    expect(fetchSpy).toHaveBeenCalledWith(
+      '/api/admin/christmas-registration',
+      jasmine.objectContaining({
+        method: 'DELETE',
+        headers: { Authorization: 'Basic test' },
+      }),
+    );
+    expect(component.registrations).toEqual([]);
+    expect(component.showDeleteAllConfirmation).toBeFalse();
+  });
 });

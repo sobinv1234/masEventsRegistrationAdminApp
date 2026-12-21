@@ -111,6 +111,12 @@
          Download CSV
     </button>
 
+      <button type="button"
+        class="delete-all-button"
+        (click)="requestDeleteAll()"
+        [disabled]="registrations.length === 0 || isLoading || isDeletingAll">
+        Delete all data
+      </button>
 
     </div>
 
@@ -170,6 +176,7 @@
            [disabled]="isLoading"
            aria-label="Amount received">
   </div>
+
 </td>
 
 <td>
@@ -210,6 +217,32 @@
 
       </table>
 
+    </div>
+
+    <div *ngIf="showDeleteAllConfirmation" class="confirmation-backdrop">
+      <section
+        class="confirmation-dialog"
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="delete-all-title"
+        aria-describedby="delete-all-message">
+        <h2 id="delete-all-title">Delete all Christmas registration data?</h2>
+        <p id="delete-all-message">
+          This permanently deletes all Christmas and New Year registrations and their payment records. This action cannot be undone.
+        </p>
+        <div class="confirmation-actions">
+          <button type="button" class="cancel-button"
+            [disabled]="isDeletingAll"
+            (click)="cancelDeleteAll()">
+            Cancel
+          </button>
+          <button type="button" class="confirm-delete-button"
+            [disabled]="isDeletingAll"
+            (click)="deleteAllRegistrations()">
+            {{ isDeletingAll ? 'Deleting…' : 'Delete all data' }}
+          </button>
+        </div>
+      </section>
     </div>
 
   </section>

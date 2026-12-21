@@ -84,6 +84,8 @@ implements OnInit{
 
 isLoading = false;
 errorMessage = '';
+isDeletingAll = false;
+showDeleteAllConfirmation = false;
 ngOnInit(): void {
   if(this.loggedIn) {
     void this.loadRegistrations();
@@ -133,6 +135,54 @@ async loadRegistrations(): Promise<void> {
       : 'Unable to load Christmas registrations.';
   } finally {
     this.isLoading = false;
+    this.changeDetector.markForCheck();
+  }
+}
+requestDeleteAll(): void {
+  if (this.registrations.length === 0 || this.isLoading || this.isDeletingAll) {
+    return;
+  }
+  this.showDeleteAllConfirmation = true;
+}
+
+cancelDeleteAll(): void {
+  this.showDeleteAllConfirmation = false;
+}
+
+async deleteAllRegistrations(): Promise<void> {
+  if (!this.showDeleteAllConfirmation || this.isDeletingAll) {
+    return;
+  }
+
+  this.errorMessage = '';
+  this.isDeletingAll = true;
+  try {
+    const response = await fetch('/api/admin/christmas-registration', {
+      method: 'DELETE',
+      headers: {
+        Authorization: this.adminSession.authorization,
+      },
+    });
+
+    if (!response.ok) {
+      const result: { message?: unknown } = await response.json();
+      throw new Error(
+        typeof result.message === 'string'
+          ? result.message
+          : 'Unable to delete Christmas registrations.',
+      );
+    }
+
+    this.registrations = [];
+    this.showDeleteAllConfirmation = false;
+  } catch (error) {
+    this.errorMessage = error instanceof TypeError
+      ? 'Could not reach the dashboard service. Please try again.'
+      : error instanceof Error
+        ? error.message
+        : 'Unable to delete Christmas registrations.';
+  } finally {
+    this.isDeletingAll = false;
     this.changeDetector.markForCheck();
   }
 }

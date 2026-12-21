@@ -121,6 +121,10 @@
       opacity: 0.5;
       cursor: not-allowed;
     }
+
+    .delete-all-button {
+      background: #8b2030;
+    }
   }
 }
 
@@ -282,6 +286,57 @@ table {
   a {
     color: #f5d78e;
     text-decoration: none;
+  }
+
+  .confirmation-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    display: grid;
+    place-items: center;
+    padding: 20px;
+    background: rgba(0, 0, 0, 0.65);
+  }
+
+  .confirmation-dialog {
+    width: min(100%, 480px);
+    padding: 24px;
+    border: 1px solid #d4af37;
+    border-radius: 12px;
+    background: #fffaf0;
+    color: #183c2e;
+
+    h2 {
+      color: #8b2030;
+    }
+  }
+
+  .confirmation-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 12px;
+    margin-top: 20px;
+
+    button {
+      padding: 10px 16px;
+      border: 1px solid #d4af37;
+      border-radius: 8px;
+      color: #ffffff;
+      cursor: pointer;
+
+      &:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+    }
+
+    .cancel-button {
+      background: #52645b;
+    }
+
+    .confirm-delete-button {
+      background: #8b2030;
+    }
   }
 
   button {

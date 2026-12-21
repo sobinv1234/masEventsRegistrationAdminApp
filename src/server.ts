@@ -2783,6 +2783,37 @@ app.get('/api/admin/christmas-registration', adminAuthentication,  async (_req, 
     }
   }
 );
+app.delete('/api/admin/christmas-registration',
+  adminAuthentication,
+  async (_req, res, next) => {
+    try {
+      if (!getEncryptionKey() || !hasPersistentStorageConfigured()) {
+        res.status(503).json({
+          message: 'Secure storage is not configured.',
+        });
+        return;
+      }
+
+      await ensureChristmasSchema();
+      const deletedCount = process.env['DATABASE_URL']
+        ? (await getNeonSql()`
+            DELETE FROM christmas_registrations
+            RETURNING id
+          `).length
+        : getSqliteDatabase()
+            .prepare('DELETE FROM christmas_registrations')
+            .run().changes;
+
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({
+        message: 'Christmas registrations deleted.',
+        deletedCount,
+      });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
 app.patch('/api/admin/christmas-registration',
   adminAuthentication,
   async (req, res, next) => {
