@@ -241,4 +241,9 @@ export const membershipDirectory: Record<string, MembershipDirectoryEntry> = {
   "513": { names: ["Mohammed Safal chakkiparamban "], phone: "07859844701", email: "safalmohammed11@gmail.com" },
   "514": { names: ["Hizam Thottunga Parambil "], phone: "07407261905", email: "hishamtpkm@gmail.com" },
   "515": { names: ["Rahul Jacob "], phone: "07883006219", email: "rahul.jacob94@gmail.com" },
+  "516": { names: ["Arjun Ravi"], phone: "+447309944342", email: "arjunravi171@gmail.com" },
+  "517": { names: ["Anandhu Sivakumar"], phone: "7554468361", email: "sanandhu724@gmail.com" },
+  "518": { names: ["Paul Sunny"], phone: "+44 7752508490", email: "paulacsunny@gmail.com" },
+  "519": { names: ["Amal Augustine"], phone: "7741504705", email: "amalpaliyath777@gmail.com" },
+  "520": { names: ["UNIKRISHNAN KODIVEEDU PONNAPPAN"], phone: "07823434101", email: "unnikp22@gmail.com" },
 };
