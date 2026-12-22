@@ -3,6 +3,10 @@
   "outputDirectory": "dist/mas/browser",
   "rewrites": [
     {
+      "source": "/api/membership-applications",
+      "destination": "/api/admin/membership-renewals?__route=new-membership"
+    },
+    {
       "source": "/api/registrations",
       "destination": "/api/christmas-registration?__route=registrations"
     },

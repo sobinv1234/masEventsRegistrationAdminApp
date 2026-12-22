@@ -28,6 +28,7 @@ import {
   type MembershipLookupDetails,
   type MembershipProfile,
 } from './membership-profile';
+import type { NewMembershipApplication } from './membership-application';
 import {
   getMembershipNames,
   getMembershipPhoneNumbers,
@@ -154,6 +155,7 @@ type RegistrationClearSchedule = {
   scheduledFor: string;
 };
 type MembershipRenewal = MembershipProfile;
+type MembershipApplicationInput = Omit<NewMembershipApplication, 'id' | 'createdAt'>;
 type ContactDetailsUpdate = {
   id: string;
   createdAt: string;
@@ -178,6 +180,10 @@ app.use((req, _res, next) => {
   const routeAlias = req.query['__route'];
   const path =
     req.method === 'POST' &&
+    req.path === '/api/admin/membership-renewals' &&
+    routeAlias === 'new-membership'
+      ? '/api/membership-applications'
+      : req.method === 'POST' &&
     req.path === '/api/christmas-registration' &&
     routeAlias === 'registrations'
       ? '/api/registrations'
@@ -233,6 +239,11 @@ function getSqliteDatabase(): SqliteDatabase {
       id TEXT PRIMARY KEY,
       created_at TEXT NOT NULL,
       renewal_data TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS membership_applications (
+      id TEXT PRIMARY KEY,
+      created_at TEXT NOT NULL,
+      application_data TEXT NOT NULL
     );
     CREATE TABLE IF NOT EXISTS membership_directory_profiles (
       membership_number TEXT PRIMARY KEY,
@@ -291,6 +302,13 @@ async function ensureNeonSchema(): Promise<void> {
           id TEXT PRIMARY KEY,
           created_at TEXT NOT NULL,
           renewal_data TEXT NOT NULL
+        )`,
+      )
+      .then(() =>
+        getNeonSql()`CREATE TABLE IF NOT EXISTS membership_applications (
+          id TEXT PRIMARY KEY,
+          created_at TEXT NOT NULL,
+          application_data TEXT NOT NULL
         )`,
       )
       .then(() =>
@@ -558,6 +576,51 @@ async function saveMembershipRenewal(
     ).run(storedRenewal.id, storedRenewal.createdAt, renewalData);
   }
   await setMembershipRenewalStatus(renewal.membershipNumber, true);
+}
+
+async function saveMembershipApplication(
+  application: NewMembershipApplication,
+  key: Buffer,
+): Promise<void> {
+  const applicationData = encryptJson(application, key);
+  if (process.env['DATABASE_URL']) {
+    await ensureNeonSchema();
+    await getNeonSql()`INSERT INTO membership_applications
+      (id, created_at, application_data)
+      VALUES (${application.id}, ${application.createdAt}, ${applicationData})`;
+    return;
+  }
+  getSqliteDatabase()
+    .prepare(
+      `INSERT INTO membership_applications (id, created_at, application_data)
+       VALUES (?, ?, ?)`,
+    )
+    .run(application.id, application.createdAt, applicationData);
+}
+
+async function getMembershipApplications(
+  key: Buffer,
+): Promise<NewMembershipApplication[]> {
+  let rows: Record<string, unknown>[];
+  if (process.env['DATABASE_URL']) {
+    await ensureNeonSchema();
+    rows = await getNeonSql()`SELECT application_data
+      FROM membership_applications
+      ORDER BY created_at DESC
+      LIMIT 1000`;
+  } else {
+    rows = getSqliteDatabase()
+      .prepare(
+        `SELECT application_data
+         FROM membership_applications
+         ORDER BY created_at DESC
+         LIMIT 1000`,
+      )
+      .all();
+  }
+  return rows.map((row) =>
+    decryptMembershipApplication(String(row['application_data']), key),
+  );
 }
 
 async function getMembershipDirectoryProfiles(
@@ -1329,6 +1392,45 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function isMembershipApplication(
+  value: unknown,
+): value is NewMembershipApplication {
+  const isAge = (age: unknown): age is number | null =>
+    age === null ||
+    (typeof age === 'number' && Number.isInteger(age) && age >= 0 && age <= 120);
+  return (
+    isRecord(value) &&
+    typeof value['id'] === 'string' &&
+    typeof value['createdAt'] === 'string' &&
+    typeof value['email'] === 'string' &&
+    (value['membershipType'] === 'individual' || value['membershipType'] === 'family') &&
+    (value['paymentStatus'] === 'paid' ||
+      value['paymentStatus'] === 'pay-after-submission') &&
+    (typeof value['paymentDate'] === 'string' || value['paymentDate'] === null) &&
+    typeof value['membershipHolderName'] === 'string' &&
+    typeof value['memberAge'] === 'number' &&
+    isAge(value['memberAge']) &&
+    typeof value['spouseName'] === 'string' &&
+    isAge(value['spouseAge']) &&
+    Array.isArray(value['children']) &&
+    value['children'].length === 4 &&
+    value['children'].every(
+      (child) =>
+        isRecord(child) &&
+        typeof child['name'] === 'string' &&
+        isAge(child['age']),
+    ) &&
+    typeof value['otherFamilyMembers'] === 'string' &&
+    typeof value['address'] === 'string' &&
+    typeof value['postcode'] === 'string' &&
+    typeof value['keralaHomeAddress'] === 'string' &&
+    typeof value['phone'] === 'string' &&
+    typeof value['spousePhone'] === 'string' &&
+    typeof value['additionalPhones'] === 'string' &&
+    value['consent'] === true
+  );
+}
+
 function isGame(value: unknown): value is Game {
   return (
     typeof value === 'string' &&
@@ -1661,6 +1763,17 @@ function decryptMembershipRenewal(
   const value = decryptJson(encodedData, key);
   if (!isMembershipRenewal(value)) {
     throw new Error('Stored membership renewal data is invalid.');
+  }
+  return value;
+}
+
+function decryptMembershipApplication(
+  encodedData: string,
+  key: Buffer,
+): NewMembershipApplication {
+  const value = decryptJson(encodedData, key);
+  if (!isMembershipApplication(value)) {
+    throw new Error('Stored membership application data is invalid.');
   }
   return value;
 }
@@ -2775,6 +2888,126 @@ app.post('/api/membership-renewals', async (req, res, next) => {
   }
 });
 
+app.post('/api/membership-applications', async (req, res, next) => {
+  const value = req.body;
+  const isAge = (age: unknown): age is number | null =>
+    age === null ||
+    (typeof age === 'number' && Number.isInteger(age) && age >= 0 && age <= 120);
+  if (
+    !isRecord(value) ||
+    typeof value['email'] !== 'string' ||
+    (value['membershipType'] !== 'individual' &&
+      value['membershipType'] !== 'family') ||
+    (value['paymentStatus'] !== 'paid' &&
+      value['paymentStatus'] !== 'pay-after-submission') ||
+    (typeof value['paymentDate'] !== 'string' && value['paymentDate'] !== null) ||
+    typeof value['membershipHolderName'] !== 'string' ||
+    typeof value['memberAge'] !== 'number' ||
+    !isAge(value['memberAge']) ||
+    typeof value['spouseName'] !== 'string' ||
+    !isAge(value['spouseAge']) ||
+    !Array.isArray(value['children']) ||
+    value['children'].length !== 4 ||
+    !value['children'].every(
+      (child) =>
+        isRecord(child) &&
+        typeof child['name'] === 'string' &&
+        isAge(child['age']),
+    ) ||
+    typeof value['otherFamilyMembers'] !== 'string' ||
+    typeof value['address'] !== 'string' ||
+    typeof value['postcode'] !== 'string' ||
+    typeof value['keralaHomeAddress'] !== 'string' ||
+    typeof value['phone'] !== 'string' ||
+    typeof value['spousePhone'] !== 'string' ||
+    typeof value['additionalPhones'] !== 'string' ||
+    value['consent'] !== true
+  ) {
+    res.status(400).json({ message: 'Please complete all required membership fields.' });
+    return;
+  }
+
+  const email = value['email'].trim();
+  const membershipHolderName = value['membershipHolderName'].trim();
+  const postcode = value['postcode'].trim();
+  const phone = value['phone'].trim();
+  const paymentDate =
+    typeof value['paymentDate'] === 'string' ? value['paymentDate'] : null;
+  const validPaymentDate =
+    typeof paymentDate === 'string' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(paymentDate) &&
+    !Number.isNaN(Date.parse(`${paymentDate}T00:00:00Z`)) &&
+    new Date(`${paymentDate}T00:00:00Z`).toISOString().slice(0, 10) === paymentDate;
+  if (
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+    email.length > 254 ||
+    !validPersonName(membershipHolderName) ||
+    !isAge(value['memberAge']) ||
+    (value['spouseAge'] !== null && !isAge(value['spouseAge'])) ||
+    !value['children'].every(
+      (child) =>
+        child['name'].trim().length <= 120 &&
+        (child['age'] === null || isAge(child['age'])),
+    ) ||
+    value['spouseName'].length > 120 ||
+    value['otherFamilyMembers'].length > 1000 ||
+    value['address'].length > 500 ||
+    postcode.length < 3 ||
+    postcode.length > 12 ||
+    value['keralaHomeAddress'].length > 500 ||
+    phone.length < 7 ||
+    phone.length > 30 ||
+    value['spousePhone'].length > 30 ||
+    value['additionalPhones'].length > 500 ||
+    (value['paymentStatus'] === 'paid' && !validPaymentDate) ||
+    (value['paymentStatus'] === 'pay-after-submission' && paymentDate !== null)
+  ) {
+    res.status(400).json({
+      message: 'Please check the membership application details and payment date.',
+    });
+    return;
+  }
+
+  const encryptionKey = getEncryptionKey();
+  if (!encryptionKey || !hasPersistentStorageConfigured()) {
+    res.status(503).json({ message: 'Secure membership application storage is not configured.' });
+    return;
+  }
+
+  try {
+    const application: NewMembershipApplication = {
+      id: randomUUID(),
+      createdAt: new Date().toISOString(),
+      email,
+      membershipType: value['membershipType'],
+      paymentStatus: value['paymentStatus'],
+      paymentDate: value['paymentStatus'] === 'paid' ? paymentDate : null,
+      membershipHolderName,
+      memberAge: value['memberAge'],
+      spouseName: value['spouseName'].trim(),
+      spouseAge: value['spouseAge'],
+      children: value['children'].map((child) => ({
+        name: child['name'].trim(),
+        age: child['age'],
+      })),
+      otherFamilyMembers: value['otherFamilyMembers'].trim(),
+      address: value['address'].trim(),
+      postcode,
+      keralaHomeAddress: value['keralaHomeAddress'].trim(),
+      phone,
+      spousePhone: value['spousePhone'].trim(),
+      additionalPhones: value['additionalPhones'].trim(),
+      consent: true,
+    };
+    await saveMembershipApplication(application, encryptionKey);
+    res.status(201).json({
+      message: 'Thank you. Your new membership application has been submitted.',
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
 app.get('/api/admin/registrations', adminAuthentication, async (_req, res, next) => {
   try {
     const encryptionKey = getEncryptionKey();
@@ -2966,6 +3199,9 @@ app.get('/api/admin/members', adminAuthentication, async (_req, res, next) => {
     const contactUpdates = hasStorage && encryptionKey
       ? await getContactDetailsUpdates(encryptionKey)
       : [];
+    const membershipApplications = hasStorage && encryptionKey
+      ? await getMembershipApplications(encryptionKey)
+      : [];
     const membershipNumbers = new Set([
       ...Object.keys(membershipDirectory),
       ...Object.keys(membershipFamilyDirectory),
@@ -3031,6 +3267,26 @@ app.get('/api/admin/members', adminAuthentication, async (_req, res, next) => {
             : null,
         };
       });
+
+    members.unshift(
+      ...membershipApplications.map((application) => ({
+        membershipNumber: '',
+        applicationId: application.id,
+        names: [application.membershipHolderName],
+        phones: [
+          application.phone,
+          application.spousePhone,
+          application.additionalPhones,
+        ].filter(Boolean),
+        email: application.email,
+        address: [application.address, application.postcode]
+          .filter(Boolean)
+          .join(', '),
+        addressUpdatedAt: application.createdAt,
+        renewalDetails: null,
+        newMembershipApplication: application,
+      })),
+    );
 
     res.setHeader('Cache-Control', 'no-store');
     res.json(members);

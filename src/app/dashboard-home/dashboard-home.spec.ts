@@ -203,12 +203,69 @@ describe('DashboardHome', () => {
     fixture.detectChanges();
 
     const detailsCell = fixture.nativeElement.querySelector(
-      'tbody tr td:last-child',
+      'tbody tr td:nth-child(6)',
     ) as HTMLTableCellElement;
     expect(detailsCell.textContent).toContain('family membership');
     expect(detailsCell.textContent).toContain('Family Member (38)');
     expect(detailsCell.textContent).toContain('Child One (10)');
     expect(detailsCell.textContent).toContain('Grandparent (65)');
+  });
+
+  it('shows new applications in the main directory and exports their submitted details', () => {
+    const fixture = TestBed.createComponent(DashboardHome);
+    const dashboard = fixture.componentInstance;
+    dashboard['loggedIn'] = true;
+    dashboard['members'] = [
+      {
+        membershipNumber: '',
+        applicationId: 'application-1',
+        names: ['New Applicant'],
+        phones: ['07123456789'],
+        email: 'applicant@example.test',
+        address: '1 Test Street, SO14 1AA',
+        newMembershipApplication: {
+          id: 'application-1',
+          createdAt: '2026-12-20T12:00:00.000Z',
+          email: 'applicant@example.test',
+          membershipType: 'family',
+          paymentStatus: 'paid',
+          paymentDate: '2026-12-19',
+          membershipHolderName: 'New Applicant',
+          memberAge: 40,
+          spouseName: 'Spouse Name',
+          spouseAge: 38,
+          children: [
+            { name: 'Child One', age: 8 },
+            { name: '', age: null },
+            { name: '', age: null },
+            { name: '', age: null },
+          ],
+          otherFamilyMembers: 'Grandparent (70)',
+          address: '1 Test Street',
+          postcode: 'SO14 1AA',
+          keralaHomeAddress: 'Kerala Home',
+          phone: '07123456789',
+          spousePhone: '07987654321',
+          additionalPhones: 'Adult child: 07000000000',
+          consent: true,
+        },
+      },
+    ];
+    fixture.detectChanges();
+
+    expect(dashboard['filteredMembers']).toHaveSize(1);
+    expect(dashboard['directoryMemberCount']).toBe(0);
+    expect(fixture.nativeElement.textContent).toContain('Pending membership');
+    expect(fixture.nativeElement.textContent).toContain('Payment status');
+    expect(fixture.nativeElement.textContent).toContain('Paid');
+    expect(fixture.nativeElement.textContent).toContain('Kerala Home');
+    expect(fixture.nativeElement.textContent).toContain('Kerala Home');
+
+    const csv = dashboard['buildCsv']();
+    expect(csv).toContain('"Application payment status"');
+    expect(csv).toContain('"Application child 1 name"');
+    expect(csv).toContain('"2026-12-19"');
+    expect(csv).toContain('"Adult child: 07000000000"');
   });
 
   it('uses the latest submitted contact address for its membership', async () => {

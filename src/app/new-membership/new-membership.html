@@ -1,0 +1,175 @@
+<main class="application-page">
+  <section class="application-card" aria-labelledby="membership-title">
+    <header class="application-header">
+      <a routerLink="/" class="back-link">← MAS Southampton</a>
+      <span class="eyebrow">MAS SOUTHAMPTON</span>
+      <h1 id="membership-title">MAS Southampton - New Membership Form 2026</h1>
+      <p>Please take 2 minutes to complete your membership details by filling out the form below.</p>
+    </header>
+
+    <form #applicationForm="ngForm" class="application-form" (ngSubmit)="submitApplication(applicationForm)">
+      @if (submitted) {
+        <p class="message success" role="status">{{ successMessage }}</p>
+      } @else {
+        <section class="intro">
+          <h2>Dear Member,</h2>
+          <p>Thank you for your interest in becoming a member of MAS Southampton.</p>
+          <p>
+            We are delighted to welcome new members into our community. Kindly complete this form
+            with accurate personal and contact details to help us process your membership smoothly.
+          </p>
+          <p>
+            Providing correct and complete information will assist the committee in maintaining
+            proper records and keeping you informed about upcoming events and activities.
+          </p>
+          <p>We look forward to your active participation and involvement in MAS initiatives.</p>
+          <p>Thank you for your interest and support.</p>
+          <p class="regards">Regards,<br />MAS Team 2026</p>
+        </section>
+
+        <section class="form-section">
+          <h2>Membership details</h2>
+          <label class="field">
+            Email <span aria-hidden="true">*</span>
+            <input name="email" type="email" [(ngModel)]="email" autocomplete="email" maxlength="254" required />
+          </label>
+
+          <fieldset>
+            <legend>Please select a membership type. <span aria-hidden="true">*</span></legend>
+            <label class="choice">
+              <input name="membershipType" type="radio" value="individual" [(ngModel)]="membershipType" required />
+              Individual Membership — £20 annual fee + £50 joining fee
+            </label>
+            <label class="choice">
+              <input name="membershipType" type="radio" value="family" [(ngModel)]="membershipType" required />
+              Family Membership — £30 annual fee + £50 joining fee
+            </label>
+          </fieldset>
+        </section>
+
+        <section class="form-section payment-section">
+          <h2>Bank Details</h2>
+          <p><strong>Bank details for payment:</strong></p>
+          <dl class="bank-details">
+            <div><dt>Bank</dt><dd>Barclays</dd></div>
+            <div><dt>Account Name</dt><dd>Malayalee Association of Southampton</dd></div>
+            <div><dt>Account Number</dt><dd>43328074</dd></div>
+            <div><dt>Sort Code</dt><dd>20-79-31</dd></div>
+            <div><dt>Reference</dt><dd>Full name</dd></div>
+          </dl>
+          <p>Please include your full name as the payment reference. This helps us track your payment accurately.</p>
+
+          <fieldset>
+            <legend>Payment Status <span aria-hidden="true">*</span></legend>
+            <label class="choice">
+              <input name="paymentStatus" type="radio" value="paid" [(ngModel)]="paymentStatus" required />
+              Paid
+            </label>
+            <label class="choice">
+              <input name="paymentStatus" type="radio" value="pay-after-submission" [(ngModel)]="paymentStatus" required />
+              Pay after form submission
+            </label>
+          </fieldset>
+          @if (paymentStatus === 'paid') {
+            <label class="field">
+              Payment Date <span aria-hidden="true">*</span>
+              <input name="paymentDate" type="date" [(ngModel)]="paymentDate" required />
+            </label>
+          }
+        </section>
+
+        <section class="form-section">
+          <h2>Personal details</h2>
+          <label class="field">
+            Full Name of Membership Holder <span aria-hidden="true">*</span>
+            <input name="membershipHolderName" [(ngModel)]="membershipHolderName" autocomplete="name" maxlength="120" required />
+          </label>
+          <label class="field">
+            Your Age <span aria-hidden="true">*</span>
+            <input name="memberAge" type="number" min="0" max="120" step="1" [(ngModel)]="memberAge" required />
+          </label>
+          <label class="field">
+            Spouse Full Name (For family membership)
+            <input name="spouseName" [(ngModel)]="spouseName" maxlength="120" />
+          </label>
+          <label class="field">
+            Spouse Age
+            <input name="spouseAge" type="number" min="0" max="120" step="1" [(ngModel)]="spouseAge" />
+          </label>
+
+          @for (child of children; track $index; let index = $index) {
+            <div class="child-row">
+              <label class="field">
+                Child {{ index + 1 }} - Name
+                <input [name]="'childName' + index" [(ngModel)]="child.name" maxlength="120" />
+              </label>
+              <label class="field">
+                Age
+                <input [name]="'childAge' + index" type="number" min="0" max="120" step="1" [(ngModel)]="child.age" />
+              </label>
+            </div>
+          }
+          <label class="field">
+            For any other family members, please provide Full Name(s) and Age(s).
+            <textarea name="otherFamilyMembers" [(ngModel)]="otherFamilyMembers" rows="3" maxlength="1000"></textarea>
+          </label>
+        </section>
+
+        <section class="form-section">
+          <h2>Contact Information</h2>
+          <p>Please provide your current details.</p>
+          <label class="field">
+            UK Home Address
+            <textarea name="address" [(ngModel)]="address" rows="2" maxlength="500" autocomplete="street-address"></textarea>
+          </label>
+          <label class="field">
+            UK Post Code <span aria-hidden="true">*</span>
+            <input name="postcode" [(ngModel)]="postcode" maxlength="12" autocomplete="postal-code" required />
+          </label>
+          <label class="field">
+            Kerala Home Address
+            <textarea name="keralaHomeAddress" [(ngModel)]="keralaHomeAddress" rows="2" maxlength="500"></textarea>
+          </label>
+          <label class="field">
+            Phone Number <span aria-hidden="true">*</span>
+            <input name="phone" type="tel" [(ngModel)]="phone" maxlength="30" autocomplete="tel" required />
+          </label>
+          <label class="field">
+            Spouse Phone Number
+            <input name="spousePhone" type="tel" [(ngModel)]="spousePhone" maxlength="30" />
+          </label>
+          <label class="field">
+            Any additional phone numbers
+            <span class="hint">This can also be for other family members such as adult children. Please attach the name alongside the number.</span>
+            <textarea name="additionalPhones" [(ngModel)]="additionalPhones" rows="3" maxlength="500"></textarea>
+          </label>
+        </section>
+
+        <section class="form-section consent-section">
+          <h2>Data Protection &amp; Consent</h2>
+          <p>
+            By submitting this form, you consent to MAS collecting and processing your information
+            for the purpose of planning and organising MAS 2026 events.
+          </p>
+          <ul>
+            <li>Your data will be used only in an aggregated and confidential manner to improve community activities.</li>
+            <li>We will not share your personal data with third parties.</li>
+            <li>All information will be stored securely in accordance with applicable data protection laws (GDPR).</li>
+            <li>You may request access, correction, or deletion of your data at any time by contacting MAS.</li>
+          </ul>
+          <label class="choice declaration">
+            <input name="consent" type="checkbox" [(ngModel)]="consent" required />
+            Declaration: I confirm that I have read and agree to the above data protection statement. <span aria-hidden="true">*</span>
+          </label>
+        </section>
+
+        @if (errorMessage) {
+          <p class="message error" role="alert">{{ errorMessage }}</p>
+        }
+        <button class="submit-button" type="submit" [disabled]="submitting">
+          {{ submitting ? 'Submitting…' : 'Submit' }}
+        </button>
+      }
+    </form>
+  </section>
+</main>

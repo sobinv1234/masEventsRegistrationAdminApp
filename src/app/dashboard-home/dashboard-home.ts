@@ -2,14 +2,17 @@ import { ChangeDetectorRef, Component, inject, OnInit } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { AdminSession } from '../admin-dashboard/admin-session';
+import type { NewMembershipApplication } from '../../membership-application';
 
 type Member = {
   membershipNumber: string;
+  applicationId?: string;
   names: string[];
   phones: string[];
   email: string;
   address?: string;
   addressUpdatedAt?: string;
+  newMembershipApplication?: NewMembershipApplication;
   contactDetails?: {
     name: string;
     phone: string;
@@ -130,8 +133,13 @@ export class DashboardHome implements OnInit {
         member.email,
         member.address ?? '',
         this.formatRenewalDetails(member),
+        this.formatMembershipApplication(member),
       ].some((value) => value.toLocaleLowerCase().includes(query)),
     );
+  }
+
+  protected get directoryMemberCount(): number {
+    return this.members.filter((member) => !member.applicationId).length;
   }
 
   protected formatRenewalDetails(member: Member): string {
@@ -183,9 +191,42 @@ export class DashboardHome implements OnInit {
   }
 
   protected get registrationProgress(): number {
-    return this.members.length
-      ? Math.min(100, Math.round((this.registrations.length / this.members.length) * 100))
+    return this.directoryMemberCount
+      ? Math.min(100, Math.round((this.registrations.length / this.directoryMemberCount) * 100))
       : 0;
+  }
+
+  protected formatApplicationDate(value: string): string {
+    return new Date(value).toLocaleString();
+  }
+
+  private formatMembershipApplication(member: Member): string {
+    const application = member.newMembershipApplication;
+    if (!application) {
+      return '';
+    }
+    return [
+      application.createdAt,
+      application.email,
+      application.membershipType,
+      application.paymentStatus,
+      application.paymentDate ?? '',
+      application.membershipHolderName,
+      application.memberAge.toString(),
+      application.spouseName,
+      application.spouseAge?.toString() ?? '',
+      ...application.children.flatMap((child) => [
+        child.name,
+        child.age?.toString() ?? '',
+      ]),
+      application.otherFamilyMembers,
+      application.address,
+      application.postcode,
+      application.keralaHomeAddress,
+      application.phone,
+      application.spousePhone,
+      application.additionalPhones,
+    ].join(' ');
   }
 
   protected async login(event: SubmitEvent): Promise<void> {
@@ -453,6 +494,31 @@ export class DashboardHome implements OnInit {
         'Child 4 age',
         'Other family members and ages',
         'Additional phone numbers',
+        'Application timestamp',
+        'Application email address',
+        'Application membership type',
+        'Application payment status',
+        'Application payment date',
+        'Application membership holder',
+        'Application member age',
+        'Application spouse name',
+        'Application spouse age',
+        'Application child 1 name',
+        'Application child 1 age',
+        'Application child 2 name',
+        'Application child 2 age',
+        'Application child 3 name',
+        'Application child 3 age',
+        'Application child 4 name',
+        'Application child 4 age',
+        'Application other family members',
+        'Application UK home address',
+        'Application UK post code',
+        'Application Kerala home address',
+        'Application phone number',
+        'Application spouse phone number',
+        'Application additional phone numbers',
+        'Application declaration',
       ],
       ...this.members.map((member) => [
         member.membershipNumber,
@@ -498,6 +564,27 @@ export class DashboardHome implements OnInit {
         ]).flat(),
         member.renewalDetails?.otherFamilyMembers ?? '',
         member.renewalDetails?.additionalPhones ?? '',
+        member.newMembershipApplication?.createdAt ?? '',
+        member.newMembershipApplication?.email ?? '',
+        member.newMembershipApplication?.membershipType ?? '',
+        member.newMembershipApplication?.paymentStatus ?? '',
+        member.newMembershipApplication?.paymentDate ?? '',
+        member.newMembershipApplication?.membershipHolderName ?? '',
+        member.newMembershipApplication?.memberAge.toString() ?? '',
+        member.newMembershipApplication?.spouseName ?? '',
+        member.newMembershipApplication?.spouseAge?.toString() ?? '',
+        ...Array.from({ length: 4 }, (_, index) => [
+          member.newMembershipApplication?.children[index]?.name ?? '',
+          member.newMembershipApplication?.children[index]?.age?.toString() ?? '',
+        ]).flat(),
+        member.newMembershipApplication?.otherFamilyMembers ?? '',
+        member.newMembershipApplication?.address ?? '',
+        member.newMembershipApplication?.postcode ?? '',
+        member.newMembershipApplication?.keralaHomeAddress ?? '',
+        member.newMembershipApplication?.phone ?? '',
+        member.newMembershipApplication?.spousePhone ?? '',
+        member.newMembershipApplication?.additionalPhones ?? '',
+        member.newMembershipApplication?.consent ? 'Agreed' : '',
       ]),
     ];
 

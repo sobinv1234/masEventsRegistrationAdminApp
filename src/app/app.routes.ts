@@ -8,11 +8,13 @@ import { ContactDetailsDashboard } from './contact-details-dashboard/contact-det
 import { DashboardHome } from './dashboard-home/dashboard-home';
 import { XmasNewyearRegistration} from './xmasnewyear-registration/xmasnewyear-registration';
 import { XmasNewyearDashboard} from './xmasnewyear-dashboard/xmasnewyear-dashboard';
+import { NewMembership } from './new-membership/new-membership';
 
 export const routes: Routes = [
   { path: '', component: Registration },
   { path: 'membership-renewal', component: MembershipRenewalForm },
   { path: 'contact-details', component: ContactDetailsForm },
+  { path: 'new-membership', component: NewMembership },
   { path: 'admin', component: DashboardHome },
   { path: 'admin/board-games', component: AdminDashboard },
   { path: 'admin/renewals', component: MembershipRenewalsDashboard },

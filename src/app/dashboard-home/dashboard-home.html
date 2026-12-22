@@ -85,8 +85,8 @@
     <section class="summary-grid" aria-label="Registration summary">
       <article class="summary-card">
         <span class="summary-label">Members in directory</span>
-        <strong>{{ members.length }}</strong>
-        <span>Household memberships</span>
+        <strong>{{ directoryMemberCount }}</strong>
+        <span>Existing household memberships</span>
       </article>
       <article class="summary-card">
         <span class="summary-label">Board Games registrations</span>
@@ -117,7 +117,7 @@
       ></progress>
       <div class="progress-labels">
         <span>{{ registrations.length }} registrations</span>
-        <span>{{ members.length }} total memberships</span>
+        <span>{{ directoryMemberCount }} total memberships</span>
       </div>
       <a class="primary-link" routerLink="/admin/board-games">Open Board Games registrations</a>
     </section>
@@ -140,7 +140,7 @@
         <div>
           <span class="section-kicker">MEMBERSHIP DIRECTORY</span>
           <h2 id="members-title">All members</h2>
-          <p>Search by member name, membership number, phone, email, or address.</p>
+          <p>Search members and new membership applications by name, number, phone, email, or address.</p>
         </div>
         <div class="member-tools">
           <label class="member-search">
@@ -182,23 +182,77 @@
                 <th>Email address</th>
                 <th>Address</th>
                 <th>Renewal details</th>
+                <th>Application timestamp</th>
+                <th>Application email</th>
+                <th>Application membership type</th>
+                <th>Payment status</th>
+                <th>Payment date</th>
+                <th>Membership holder</th>
+                <th>Member age</th>
+                <th>Spouse full name</th>
+                <th>Spouse age</th>
+                <th>Child 1 name</th>
+                <th>Child 1 age</th>
+                <th>Child 2 name</th>
+                <th>Child 2 age</th>
+                <th>Child 3 name</th>
+                <th>Child 3 age</th>
+                <th>Child 4 name</th>
+                <th>Child 4 age</th>
+                <th>Other family members</th>
+                <th>UK home address</th>
+                <th>UK post code</th>
+                <th>Kerala home address</th>
+                <th>Phone number</th>
+                <th>Spouse phone</th>
+                <th>Additional phone numbers</th>
+                <th>Declaration</th>
               </tr>
             </thead>
             <tbody>
-              @for (member of filteredMembers; track member.membershipNumber) {
+              @for (member of filteredMembers; track member.applicationId || member.membershipNumber) {
                 <tr>
-                  <td><strong>{{ member.membershipNumber }}</strong></td>
+                  <td>
+                    <strong>{{ member.applicationId ? 'Pending membership' : member.membershipNumber }}</strong>
+                  </td>
                   <td>{{ member.names.join(', ') }}</td>
                   <td>{{ member.phones.join(', ') || '—' }}</td>
                   <td>{{ member.email || '—' }}</td>
                   <td>{{ member.address || '—' }}</td>
                   <td>{{ formatRenewalDetails(member) || '—' }}</td>
+                  <td>{{ member.newMembershipApplication ? formatApplicationDate(member.newMembershipApplication.createdAt) : '—' }}</td>
+                  <td>{{ member.newMembershipApplication?.email || '—' }}</td>
+                  <td>{{ member.newMembershipApplication?.membershipType || '—' }}</td>
+                  <td>{{ member.newMembershipApplication ? (member.newMembershipApplication.paymentStatus === 'paid' ? 'Paid' : 'Pay after form submission') : '—' }}</td>
+                  <td>{{ member.newMembershipApplication?.paymentDate || '—' }}</td>
+                  <td>{{ member.newMembershipApplication?.membershipHolderName || '—' }}</td>
+                  <td>{{ member.newMembershipApplication?.memberAge ?? '—' }}</td>
+                  <td>{{ member.newMembershipApplication?.spouseName || '—' }}</td>
+                  <td>{{ member.newMembershipApplication?.spouseAge ?? '—' }}</td>
+                  @for (child of member.newMembershipApplication?.children ?? []; track $index) {
+                    <td>{{ child.name || '—' }}</td>
+                    <td>{{ child.age ?? '—' }}</td>
+                  }
+                  @if (!member.newMembershipApplication) {
+                    @for (_ of [1, 2, 3, 4]; track $index) {
+                      <td>—</td>
+                      <td>—</td>
+                    }
+                  }
+                  <td>{{ member.newMembershipApplication?.otherFamilyMembers || '—' }}</td>
+                  <td>{{ member.newMembershipApplication?.address || '—' }}</td>
+                  <td>{{ member.newMembershipApplication?.postcode || '—' }}</td>
+                  <td>{{ member.newMembershipApplication?.keralaHomeAddress || '—' }}</td>
+                  <td>{{ member.newMembershipApplication?.phone || '—' }}</td>
+                  <td>{{ member.newMembershipApplication?.spousePhone || '—' }}</td>
+                  <td>{{ member.newMembershipApplication?.additionalPhones || '—' }}</td>
+                  <td>{{ member.newMembershipApplication?.consent ? 'Agreed' : '—' }}</td>
                 </tr>
               }
             </tbody>
           </table>
         </div>
-        <p class="table-count">Showing {{ filteredMembers.length }} of {{ members.length }} memberships</p>
+        <p class="table-count">Showing {{ filteredMembers.length }} of {{ members.length }} member records</p>
       }
     </section>
 
@@ -227,6 +281,11 @@
     </section>
 
     <section class="feature-links pb-5" aria-label="Dashboard features">
+      <a routerLink="/new-membership">
+        <span class="feature-icon" aria-hidden="true">NM</span>
+        <span><strong>New membership form</strong><small>Submit a new MAS membership application</small></span>
+        <span class="feature-arrow" aria-hidden="true">→</span>
+      </a>
       <a routerLink="/admin/board-games">
         <span class="feature-icon" aria-hidden="true">BG</span>
         <span><strong>Board Games</strong><small>Registrations, filters, exports, and records</small></span>
