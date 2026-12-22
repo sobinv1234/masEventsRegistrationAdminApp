@@ -11,6 +11,23 @@ describe('DashboardHome', () => {
     }).compileComponents();
   });
 
+  it('includes the Christmas and New Year admin dashboard in feature links', () => {
+    const fixture = TestBed.createComponent(DashboardHome);
+    fixture.componentInstance['loggedIn'] = true;
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+    const featureLinks = Array.from(
+      root.querySelectorAll('.feature-links a'),
+    );
+    const christmasLink = featureLinks.find((link) =>
+      link.textContent?.includes('Christmas & New Year 2027'),
+    );
+
+    expect(christmasLink).toBeTruthy();
+    expect(christmasLink?.getAttribute('href')).toBe('/admin/christmas-new-year');
+  });
+
   it('shows registration entries as progress against the directory', () => {
     const fixture = TestBed.createComponent(DashboardHome);
     const dashboard = fixture.componentInstance;

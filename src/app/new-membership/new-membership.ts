@@ -1,6 +1,5 @@
 import { ChangeDetectorRef, Component, inject } from '@angular/core';
 import { FormsModule, NgForm } from '@angular/forms';
-import { RouterLink } from '@angular/router';
 import type {
   MembershipApplicationChild,
   MembershipApplicationDetails,
@@ -8,7 +7,7 @@ import type {
 
 @Component({
   selector: 'app-new-membership',
-  imports: [FormsModule, RouterLink],
+  imports: [FormsModule],
   templateUrl: './new-membership.html',
   styleUrl: './new-membership.scss',
 })

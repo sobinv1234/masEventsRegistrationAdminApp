@@ -2,15 +2,21 @@ import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { NgForm } from '@angular/forms';
-import { provideRouter } from '@angular/router';
 import { NewMembership } from './new-membership';
 
 describe('NewMembership', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [NewMembership],
-      providers: [provideZonelessChangeDetection(), provideRouter([])],
+      providers: [provideZonelessChangeDetection()],
     }).compileComponents();
+  });
+
+  it('does not render a link back to the MAS home page', () => {
+    const fixture = TestBed.createComponent(NewMembership);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('.back-link')).toBeNull();
   });
 
   it('submits a paid family application with its payment date and all child entries', async () => {
