@@ -43,28 +43,91 @@
       <h1>Committee dashboard</h1>
       <p>Sign in to view members, registration progress, and event information.</p>
       </div>
-      <form (submit)="login($event)">
-        <label>
-          Username
-          <input name="username" [(ngModel)]="username" required autocomplete="username" />
-        </label>
-        <label>
-          Password
-          <input
-            name="password"
-            type="password"
-            [(ngModel)]="password"
-            required
-            autocomplete="current-password"
-          />
-        </label>
-        @if (errorMessage) {
-          <p class="error" role="alert">{{ errorMessage }}</p>
-        }
-        <button  class="btn btn-success" type="submit" [disabled]="loading || !username || !password">
-          {{ loading ? 'Signing in…' : 'Sign in' }}
-        </button>
-      </form>
+      @if (authMode === 'login') {
+        <form (submit)="login($event)">
+          <label>
+            Registered email or user name
+            <input name="username" type="text" [(ngModel)]="username" required autocomplete="username" />
+          </label>
+          <label>
+            Password
+            <input
+              name="password"
+              type="password"
+              [(ngModel)]="password"
+              required
+              autocomplete="current-password"
+            />
+          </label>
+          @if (errorMessage) {
+            <p class="error" role="alert">{{ errorMessage }}</p>
+          }
+          @if (authNotice) {
+            <p class="auth-notice" role="status">{{ authNotice }}</p>
+          }
+          <button class="btn btn-success" type="submit" [disabled]="loading || !username || !password">
+            {{ loading ? 'Signing in…' : 'Sign in' }}
+          </button>
+          <div class="auth-links">
+            <button type="button" (click)="setAuthMode('forgot')">Forgot password?</button>
+            <button type="button" (click)="setAuthMode('register')">Register as admin</button>
+          </div>
+        </form>
+      } @else if (authMode === 'register') {
+        <form (submit)="registerAdmin($event)">
+          <h2>Request admin access</h2>
+          <p>Your account can sign in only after the administrator approves it.</p>
+          <label>
+            Full name
+            <input name="registrationName" [(ngModel)]="registrationName" required maxlength="120" autocomplete="name" />
+          </label>
+          <label>
+            Email address
+            <input name="registrationEmail" type="email" [(ngModel)]="registrationEmail" required maxlength="254" autocomplete="email" />
+          </label>
+          <label>
+            Phone number
+            <input name="registrationPhone" type="tel" [(ngModel)]="registrationPhone" required maxlength="30" autocomplete="tel" />
+          </label>
+          <label>
+            Password (at least 12 characters)
+            <input name="registrationPassword" type="password" [(ngModel)]="registrationPassword" required minlength="12" maxlength="128" autocomplete="new-password" />
+          </label>
+          @if (errorMessage) {
+            <p class="error" role="alert">{{ errorMessage }}</p>
+          }
+          @if (authNotice) {
+            <p class="auth-notice" role="status">{{ authNotice }}</p>
+          }
+          <button class="btn btn-success" type="submit" [disabled]="loading || !registrationName || !registrationEmail || !registrationPhone || registrationPassword.length < 12">
+            {{ loading ? 'Submitting…' : 'Request approval' }}
+          </button>
+          <div class="auth-links">
+            <button type="button" (click)="setAuthMode('login')">Back to sign in</button>
+          </div>
+        </form>
+      } @else {
+        <form (submit)="requestPasswordReset($event)">
+          <h2>Reset your password</h2>
+          <p>Enter the email address registered to your approved admin account.</p>
+          <label>
+            Email address
+            <input name="forgotEmail" type="email" [(ngModel)]="forgotEmail" required maxlength="254" autocomplete="email" />
+          </label>
+          @if (errorMessage) {
+            <p class="error" role="alert">{{ errorMessage }}</p>
+          }
+          @if (authNotice) {
+            <p class="auth-notice" role="status">{{ authNotice }}</p>
+          }
+          <button class="btn btn-success" type="submit" [disabled]="loading || !forgotEmail">
+            {{ loading ? 'Sending…' : 'Send reset link' }}
+          </button>
+          <div class="auth-links">
+            <button type="button" (click)="setAuthMode('login')">Back to sign in</button>
+          </div>
+        </form>
+      }
     </section>
   } @else {
     <header class="welcome-header">

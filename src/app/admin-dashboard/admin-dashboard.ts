@@ -309,15 +309,12 @@ export class AdminDashboard implements OnInit {
     event.preventDefault();
     this.errorMessage = '';
     this.loading = true;
-    this.authorization = `Basic ${this.encodeCredentials(this.username, this.password)}`;
     try {
+      await this.adminSession.signIn(this.username, this.password);
       const response = await fetch('/api/admin/registrations', {
         headers: { Authorization: this.authorization },
         cache: 'no-store',
       });
-      if (response.status === 401) {
-        throw new Error('Username or password is incorrect.');
-      }
       if (!response.ok) {
         throw new Error(await this.getApiError(response, 'Could not sign in.'));
       }
@@ -437,11 +434,6 @@ export class AdminDashboard implements OnInit {
 
   protected formatDate(value: string): string {
     return new Date(value).toLocaleString();
-  }
-
-  private encodeCredentials(username: string, password: string): string {
-    const bytes = new TextEncoder().encode(`${username}:${password}`);
-    return btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(''));
   }
 
   private buildCsv(): string {

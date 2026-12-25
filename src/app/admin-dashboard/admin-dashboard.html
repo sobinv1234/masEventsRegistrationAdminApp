@@ -72,12 +72,13 @@
       <form class="login-form" (submit)="login($event)">
         <div class="col-12 text-center"></div>
         <h2>Committee sign in</h2>
-        <p>Use the dashboard credentials configured by the site administrator.</p>
+        <p>Sign in with an approved admin account.</p>
        
         <label>
-          Username
+          Registered email or user name
           <input
             name="username"
+            type="text"
             [(ngModel)]="username"
             required
             autocomplete="username"
@@ -101,6 +102,9 @@
           {{ loading ? 'Signing in…' : 'Sign in' }}
         </button>
         </div>
+        <p class="text-center mt-3">
+          <a routerLink="/admin">Register or reset your password</a>
+        </p>
       </form>
     } @else {
       <section class="records container" aria-live="polite">

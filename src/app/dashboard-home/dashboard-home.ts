@@ -96,6 +96,13 @@ export class DashboardHome implements OnInit {
 
   protected username = '';
   protected password = '';
+  protected authMode: 'login' | 'register' | 'forgot' = 'login';
+  protected registrationName = '';
+  protected registrationEmail = '';
+  protected registrationPhone = '';
+  protected registrationPassword = '';
+  protected forgotEmail = '';
+  protected authNotice = '';
   protected searchTerm = '';
   protected members: Member[] = [];
   protected registrations: Registration[] = [];
@@ -231,14 +238,89 @@ export class DashboardHome implements OnInit {
 
   protected async login(event: SubmitEvent): Promise<void> {
     event.preventDefault();
-    this.authorization = `Basic ${this.encodeCredentials(this.username, this.password)}`;
-    this.loggedIn = true;
-    await this.loadDashboard();
-    if (this.errorMessage) {
+    this.errorMessage = '';
+    this.authNotice = '';
+    this.loading = true;
+    try {
+      await this.adminSession.signIn(this.username, this.password);
+      this.loggedIn = true;
+      await this.loadDashboard();
+      if (this.errorMessage) {
+        throw new Error(this.errorMessage);
+      }
+      this.password = '';
+    } catch (error) {
       this.authorization = '';
       this.loggedIn = false;
-    } else {
-      this.password = '';
+      this.errorMessage =
+        error instanceof Error ? error.message : 'Could not sign in.';
+    } finally {
+      this.loading = false;
+      this.changeDetector.markForCheck();
+    }
+  }
+
+  protected setAuthMode(mode: 'login' | 'register' | 'forgot'): void {
+    this.authMode = mode;
+    this.errorMessage = '';
+    this.authNotice = '';
+  }
+
+  protected async registerAdmin(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    this.errorMessage = '';
+    this.authNotice = '';
+    this.loading = true;
+    try {
+      const response = await fetch('/api/admin/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: this.registrationName,
+          email: this.registrationEmail,
+          phone: this.registrationPhone,
+          password: this.registrationPassword,
+        }),
+      });
+      const result = await this.readAuthResponse(response);
+      this.authNotice = result;
+      this.authMode = 'login';
+      this.registrationPassword = '';
+    } catch (error) {
+      this.errorMessage =
+        error instanceof TypeError
+          ? 'Could not reach the admin registration service. Please try again.'
+          : error instanceof Error
+            ? error.message
+            : 'Could not submit the admin registration.';
+    } finally {
+      this.loading = false;
+      this.changeDetector.markForCheck();
+    }
+  }
+
+  protected async requestPasswordReset(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    this.errorMessage = '';
+    this.authNotice = '';
+    this.loading = true;
+    try {
+      const response = await fetch('/api/admin/auth/forgot-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: this.forgotEmail }),
+      });
+      this.authNotice = await this.readAuthResponse(response);
+    } catch (error) {
+      this.errorMessage =
+        error instanceof TypeError
+          ? 'Could not reach the password recovery service. Please try again.'
+          : error instanceof Error
+            ? error.message
+            : 'Could not request a password reset.';
+    } finally {
+      this.loading = false;
+      this.changeDetector.markForCheck();
     }
   }
 
@@ -614,8 +696,30 @@ export class DashboardHome implements OnInit {
     return `${fallback} (HTTP ${response.status}).`;
   }
 
-  private encodeCredentials(username: string, password: string): string {
-    const bytes = new TextEncoder().encode(`${username}:${password}`);
-    return btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(''));
+  private async readAuthResponse(response: Response): Promise<string> {
+    let result: unknown;
+    try {
+      result = await response.json();
+    } catch {
+      throw new Error(`The authentication service returned an invalid response (HTTP ${response.status}).`);
+    }
+    if (!isRecord(result)) {
+      throw new Error(`The authentication service returned an invalid response (HTTP ${response.status}).`);
+    }
+    const message = result['message'];
+    if (!response.ok) {
+      throw new Error(
+        typeof message === 'string' ? message : `Request failed (HTTP ${response.status}).`,
+      );
+    }
+    if (typeof message !== 'string') {
+      throw new Error('The authentication service returned an invalid response.');
+    }
+    return message;
   }
+
 }
+
+  function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+  }

@@ -143,11 +143,20 @@ describe('AdminDashboard filters', () => {
     const dashboard = fixture.componentInstance;
     dashboard['username'] = 'committee';
     dashboard['password'] = 'test-password';
-    spyOn(globalThis, 'fetch').and.resolveTo(
-      new Response('Not Found', {
-        status: 404,
-        headers: { 'Content-Type': 'text/plain' },
-      }),
+    const fetchSpy = spyOn(globalThis, 'fetch');
+    fetchSpy.and.returnValues(
+      Promise.resolve(
+        new Response(JSON.stringify({ token: 'test-token' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
+      Promise.resolve(
+        new Response('Not Found', {
+          status: 404,
+          headers: { 'Content-Type': 'text/plain' },
+        }),
+      ),
     );
 
     await dashboard['login'](new Event('submit') as SubmitEvent);

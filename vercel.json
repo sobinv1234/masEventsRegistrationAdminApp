@@ -3,6 +3,26 @@
   "outputDirectory": "dist/mas/browser",
   "rewrites": [
     {
+      "source": "/api/admin/auth/login",
+      "destination": "/api/admin/members?__route=admin-auth-login"
+    },
+    {
+      "source": "/api/admin/auth/register",
+      "destination": "/api/admin/members?__route=admin-auth-register"
+    },
+    {
+      "source": "/api/admin/auth/forgot-password",
+      "destination": "/api/admin/members?__route=admin-auth-forgot"
+    },
+    {
+      "source": "/api/admin/auth/approve",
+      "destination": "/api/admin/members?__route=admin-auth-approve"
+    },
+    {
+      "source": "/api/admin/auth/reset-password",
+      "destination": "/api/admin/members?__route=admin-auth-reset"
+    },
+    {
       "source": "/api/membership-applications",
       "destination": "/api/admin/membership-renewals?__route=new-membership"
     },

@@ -6,10 +6,13 @@ import {
 } from '@angular/ssr/node';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import {
+  createHash,
+  createHmac,
   createCipheriv,
   createDecipheriv,
   randomBytes,
   randomUUID,
+  scrypt,
   timingSafeEqual,
 } from 'node:crypto';
 import { chmodSync, mkdirSync } from 'node:fs';
@@ -156,6 +159,36 @@ type RegistrationClearSchedule = {
 };
 type MembershipRenewal = MembershipProfile;
 type MembershipApplicationInput = Omit<NewMembershipApplication, 'id' | 'createdAt'>;
+type AdminAccount = {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  role: 'admin';
+  status: 'pending' | 'approved';
+  passwordHash: string;
+  tokenVersion: number;
+};
+type AdminAccountRow = {
+  id: unknown;
+  email_normalized: unknown;
+  password_hash: unknown;
+  profile_data: unknown;
+  role: unknown;
+  status: unknown;
+  token_version: unknown;
+  approval_token_hash: unknown;
+  approval_expires_at: unknown;
+  reset_token_hash: unknown;
+  reset_expires_at: unknown;
+};
+type JwtClaims = {
+  sub: string;
+  role: 'admin';
+  ver: number;
+  iat: number;
+  exp: number;
+};
 type ContactDetailsUpdate = {
   id: string;
   createdAt: string;
@@ -173,12 +206,65 @@ type ContactDetailsUpdate = {
   consent: true;
 };
 
+function getSsrAllowedHosts(): string[] {
+  const allowedHosts = new Set(['localhost', '127.0.0.1', '[::1]']);
+  const configuredHosts = [
+    ['PUBLIC_APP_URL', process.env['PUBLIC_APP_URL']],
+    ['VERCEL_URL', process.env['VERCEL_URL']],
+    ['VERCEL_PROJECT_PRODUCTION_URL', process.env['VERCEL_PROJECT_PRODUCTION_URL']],
+  ] as const;
+
+  for (const [name, value] of configuredHosts) {
+    if (!value) {
+      continue;
+    }
+    let url: URL;
+    try {
+      url = new URL(
+        name === 'PUBLIC_APP_URL' || value.includes('://')
+          ? value
+          : `https://${value}`,
+      );
+    } catch (error) {
+      throw new Error(`${name} must be a valid site URL or hostname.`, { cause: error });
+    }
+    if (
+      url.username ||
+      url.password ||
+      url.pathname !== '/' ||
+      url.search ||
+      url.hash ||
+      (url.protocol !== 'https:' &&
+        !(url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)))
+    ) {
+      throw new Error(`${name} must be an HTTPS origin (HTTP is allowed for localhost).`);
+    }
+    allowedHosts.add(url.hostname);
+  }
+  return [...allowedHosts];
+}
+
 const app = express();
-const angularApp = new AngularNodeAppEngine();
+const angularApp = new AngularNodeAppEngine({
+  allowedHosts: getSsrAllowedHosts(),
+});
 app.use(express.json({ limit: '10kb' }));
+app.use(express.urlencoded({ extended: false, limit: '2kb' }));
 app.use((req, _res, next) => {
   const routeAlias = req.query['__route'];
-  const path =
+  const authRouteAliases: Record<string, string> = {
+    'admin-auth-login': '/api/admin/auth/login',
+    'admin-auth-register': '/api/admin/auth/register',
+    'admin-auth-forgot': '/api/admin/auth/forgot-password',
+    'admin-auth-approve': '/api/admin/auth/approve',
+    'admin-auth-reset': '/api/admin/auth/reset-password',
+  };
+  const authPath =
+    req.path === '/api/admin/members' && typeof routeAlias === 'string'
+      ? authRouteAliases[routeAlias]
+      : undefined;
+  const path = authPath ??
+    (
     req.method === 'POST' &&
     req.path === '/api/admin/membership-renewals' &&
     routeAlias === 'new-membership'
@@ -195,7 +281,8 @@ app.use((req, _res, next) => {
       : req.path === '/api/admin/contact-details-updates' &&
           routeAlias === 'clear-schedule'
         ? '/api/admin/contact-details-updates/clear-schedule'
-        : null;
+        : null
+    );
 
   if (path) {
     req.url = path;
@@ -245,6 +332,20 @@ function getSqliteDatabase(): SqliteDatabase {
       created_at TEXT NOT NULL,
       application_data TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS admin_users (
+      id TEXT PRIMARY KEY,
+      email_normalized TEXT NOT NULL UNIQUE,
+      password_hash TEXT NOT NULL,
+      profile_data TEXT NOT NULL,
+      role TEXT NOT NULL,
+      status TEXT NOT NULL,
+      token_version INTEGER NOT NULL DEFAULT 0,
+      approval_token_hash TEXT,
+      approval_expires_at TEXT,
+      reset_token_hash TEXT,
+      reset_expires_at TEXT,
+      created_at TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS membership_directory_profiles (
       membership_number TEXT PRIMARY KEY,
       profile_data TEXT NOT NULL
@@ -282,6 +383,51 @@ function getNeonSql(): NeonQueryFunction<false, false> {
   return neonSql;
 }
 
+function getAdminJwtSecret(): Buffer | null {
+  const secret = process.env['JWT_SECRET'];
+  return secret && Buffer.byteLength(secret) >= 32
+    ? Buffer.from(secret)
+    : null;
+}
+
+function getPublicAppUrl(): string | null {
+  const configuredUrl = process.env['PUBLIC_APP_URL'];
+  const vercelHost =
+    process.env['VERCEL_ENV'] === 'production'
+      ? process.env['VERCEL_PROJECT_PRODUCTION_URL'] || process.env['VERCEL_URL']
+      : process.env['VERCEL_URL'] || process.env['VERCEL_PROJECT_PRODUCTION_URL'];
+  const localPort = process.env['PORT'] || '4000';
+  const value = configuredUrl
+    ? configuredUrl
+    : process.env['VERCEL'] && vercelHost
+      ? `https://${vercelHost}`
+      : !process.env['VERCEL'] && /^\d{1,5}$/.test(localPort)
+        ? `http://localhost:${localPort}`
+        : '';
+  if (!value) {
+    return null;
+  }
+  try {
+    const url = new URL(value);
+    if (
+      url.pathname !== '/' ||
+      url.search ||
+      url.hash ||
+      (url.protocol !== 'https:' &&
+        !(
+          !process.env['VERCEL'] &&
+          url.protocol === 'http:' &&
+          url.hostname === 'localhost'
+        ))
+    ) {
+      return null;
+    }
+    return url.origin;
+  } catch {
+    return null;
+  }
+}
+
 async function ensureNeonSchema(): Promise<void> {
   if (!neonSchemaReady) {
     neonSchemaReady = getNeonSql()`CREATE TABLE IF NOT EXISTS registrations (
@@ -309,6 +455,22 @@ async function ensureNeonSchema(): Promise<void> {
           id TEXT PRIMARY KEY,
           created_at TEXT NOT NULL,
           application_data TEXT NOT NULL
+        )`,
+      )
+      .then(() =>
+        getNeonSql()`CREATE TABLE IF NOT EXISTS admin_users (
+          id TEXT PRIMARY KEY,
+          email_normalized TEXT NOT NULL UNIQUE,
+          password_hash TEXT NOT NULL,
+          profile_data TEXT NOT NULL,
+          role TEXT NOT NULL,
+          status TEXT NOT NULL,
+          token_version INTEGER NOT NULL DEFAULT 0,
+          approval_token_hash TEXT,
+          approval_expires_at TEXT,
+          reset_token_hash TEXT,
+          reset_expires_at TEXT,
+          created_at TEXT NOT NULL
         )`,
       )
       .then(() =>
@@ -352,6 +514,215 @@ async function ensureNeonSchema(): Promise<void> {
   }
   await neonSchemaReady;
 }
+
+function readAdminAccount(row: AdminAccountRow, key: Buffer): AdminAccount {
+  const profile = decryptJson(String(row['profile_data']), key);
+  if (
+    !isRecord(profile) ||
+    typeof profile['name'] !== 'string' ||
+    typeof profile['email'] !== 'string' ||
+    typeof profile['phone'] !== 'string' ||
+    row['role'] !== 'admin' ||
+    (row['status'] !== 'pending' && row['status'] !== 'approved')
+  ) {
+    throw new Error('Stored admin account data is invalid.');
+  }
+  return {
+    id: String(row['id']),
+    name: profile['name'],
+    email: profile['email'],
+    phone: profile['phone'],
+    role: 'admin',
+    status: row['status'],
+    passwordHash: String(row['password_hash']),
+    tokenVersion: Number(row['token_version']),
+  };
+}
+
+async function getAdminAccountByEmail(email: string): Promise<AdminAccount | null> {
+  const key = getEncryptionKey();
+  if (!key) {
+    throw new Error('Admin account encryption is not configured.');
+  }
+  let row: AdminAccountRow | undefined;
+  if (process.env['DATABASE_URL']) {
+    await ensureNeonSchema();
+    const rows = await getNeonSql()`
+      SELECT * FROM admin_users WHERE email_normalized = ${email} LIMIT 1
+    `;
+    row = rows[0] as AdminAccountRow | undefined;
+  } else {
+    row = getSqliteDatabase()
+      .prepare('SELECT * FROM admin_users WHERE email_normalized = ? LIMIT 1')
+      .get(email) as AdminAccountRow | undefined;
+  }
+  return row ? readAdminAccount(row, key) : null;
+}
+
+async function getAdminAccountById(id: string): Promise<AdminAccount | null> {
+  const key = getEncryptionKey();
+  if (!key) {
+    throw new Error('Admin account encryption is not configured.');
+  }
+  let row: AdminAccountRow | undefined;
+  if (process.env['DATABASE_URL']) {
+    await ensureNeonSchema();
+    const rows = await getNeonSql()`
+      SELECT * FROM admin_users WHERE id = ${id} LIMIT 1
+    `;
+    row = rows[0] as AdminAccountRow | undefined;
+  } else {
+    row = getSqliteDatabase()
+      .prepare('SELECT * FROM admin_users WHERE id = ? LIMIT 1')
+      .get(id) as AdminAccountRow | undefined;
+  }
+  return row ? readAdminAccount(row, key) : null;
+}
+
+async function savePendingAdminAccount(
+  account: AdminAccount,
+  approvalTokenHash: string,
+  approvalExpiresAt: string,
+): Promise<void> {
+  const key = getEncryptionKey();
+  if (!key) {
+    throw new Error('Admin account encryption is not configured.');
+  }
+  const profileData = encryptJson(
+    { name: account.name, email: account.email, phone: account.phone },
+    key,
+  );
+  const createdAt = new Date().toISOString();
+  if (process.env['DATABASE_URL']) {
+    await ensureNeonSchema();
+    await getNeonSql()`INSERT INTO admin_users (
+      id, email_normalized, password_hash, profile_data, role, status,
+      token_version, approval_token_hash, approval_expires_at, created_at
+    ) VALUES (
+      ${account.id}, ${account.email.toLowerCase()}, ${account.passwordHash},
+      ${profileData}, 'admin', 'pending', 0, ${approvalTokenHash},
+      ${approvalExpiresAt}, ${createdAt}
+    )`;
+    return;
+  }
+  getSqliteDatabase()
+    .prepare(
+      `INSERT INTO admin_users (
+        id, email_normalized, password_hash, profile_data, role, status,
+        token_version, approval_token_hash, approval_expires_at, created_at
+      ) VALUES (?, ?, ?, ?, 'admin', 'pending', 0, ?, ?, ?)`,
+    )
+    .run(
+      account.id,
+      account.email.toLowerCase(),
+      account.passwordHash,
+      profileData,
+      approvalTokenHash,
+      approvalExpiresAt,
+      createdAt,
+    );
+}
+
+async function deleteAdminAccount(id: string): Promise<void> {
+  if (process.env['DATABASE_URL']) {
+    await ensureNeonSchema();
+    await getNeonSql()`DELETE FROM admin_users WHERE id = ${id}`;
+    return;
+  }
+  getSqliteDatabase().prepare('DELETE FROM admin_users WHERE id = ?').run(id);
+}
+
+async function approveAdminAccount(tokenHash: string): Promise<boolean> {
+  const now = new Date().toISOString();
+  if (process.env['DATABASE_URL']) {
+    await ensureNeonSchema();
+    const rows = await getNeonSql()`UPDATE admin_users
+      SET status = 'approved', approval_token_hash = NULL, approval_expires_at = NULL
+      WHERE approval_token_hash = ${tokenHash}
+        AND status = 'pending'
+        AND approval_expires_at > ${now}
+      RETURNING id`;
+    return rows.length > 0;
+  }
+  const result = getSqliteDatabase()
+    .prepare(
+      `UPDATE admin_users
+       SET status = 'approved', approval_token_hash = NULL, approval_expires_at = NULL
+       WHERE approval_token_hash = ? AND status = 'pending' AND approval_expires_at > ?`,
+    )
+    .run(tokenHash, now);
+  return result.changes > 0;
+}
+
+async function setAdminResetToken(
+  email: string,
+  tokenHash: string,
+  expiresAt: string,
+): Promise<boolean> {
+  if (process.env['DATABASE_URL']) {
+    await ensureNeonSchema();
+    const rows = await getNeonSql()`UPDATE admin_users
+      SET reset_token_hash = ${tokenHash}, reset_expires_at = ${expiresAt}
+      WHERE email_normalized = ${email} AND status = 'approved'
+      RETURNING id`;
+    return rows.length > 0;
+  }
+  const result = getSqliteDatabase()
+    .prepare(
+      `UPDATE admin_users SET reset_token_hash = ?, reset_expires_at = ?
+       WHERE email_normalized = ? AND status = 'approved'`,
+    )
+    .run(tokenHash, expiresAt, email);
+  return result.changes > 0;
+}
+
+async function clearAdminResetToken(
+  email: string,
+  tokenHash: string,
+): Promise<void> {
+  if (process.env['DATABASE_URL']) {
+    await ensureNeonSchema();
+    await getNeonSql()`UPDATE admin_users
+      SET reset_token_hash = NULL, reset_expires_at = NULL
+      WHERE email_normalized = ${email} AND reset_token_hash = ${tokenHash}`;
+    return;
+  }
+  getSqliteDatabase()
+    .prepare(
+      `UPDATE admin_users
+       SET reset_token_hash = NULL, reset_expires_at = NULL
+       WHERE email_normalized = ? AND reset_token_hash = ?`,
+    )
+    .run(email, tokenHash);
+}
+
+async function updateAdminPassword(
+  tokenHash: string,
+  passwordHash: string,
+): Promise<boolean> {
+  const now = new Date().toISOString();
+  if (process.env['DATABASE_URL']) {
+    await ensureNeonSchema();
+    const rows = await getNeonSql()`UPDATE admin_users
+      SET password_hash = ${passwordHash}, token_version = token_version + 1,
+          reset_token_hash = NULL, reset_expires_at = NULL
+      WHERE reset_token_hash = ${tokenHash}
+        AND reset_expires_at > ${now}
+        AND status = 'approved'
+      RETURNING id`;
+    return rows.length > 0;
+  }
+  const result = getSqliteDatabase()
+    .prepare(
+      `UPDATE admin_users
+       SET password_hash = ?, token_version = token_version + 1,
+           reset_token_hash = NULL, reset_expires_at = NULL
+       WHERE reset_token_hash = ? AND reset_expires_at > ? AND status = 'approved'`,
+    )
+    .run(passwordHash, tokenHash, now);
+  return result.changes > 0;
+}
+
 async function ensureChristmasSchema(): Promise<void> {
   if (process.env['DATABASE_URL']) {
     await getNeonSql()`CREATE TABLE IF NOT EXISTS christmas_registrations (
@@ -1982,50 +2353,156 @@ function buildParticipantConfirmationEmail(registration: Registration): string {
   ].join('\n');
 }
 
+function signAdminJwt(subject: string, tokenVersion: number): string {
+  const secret = getAdminJwtSecret();
+  if (!secret) {
+    throw new Error('JWT_SECRET must be configured with at least 32 characters.');
+  }
+  const now = Math.floor(Date.now() / 1000);
+  const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
+  const payload = Buffer.from(
+    JSON.stringify({
+      sub: subject,
+      role: 'admin',
+      ver: tokenVersion,
+      iat: now,
+      exp: now + 60 * 60,
+    } satisfies JwtClaims),
+  ).toString('base64url');
+  const unsigned = `${header}.${payload}`;
+  const signature = createHmac('sha256', secret).update(unsigned).digest('base64url');
+  return `${unsigned}.${signature}`;
+}
+
+function verifyAdminJwt(token: string): JwtClaims | null {
+  const secret = getAdminJwtSecret();
+  const parts = token.split('.');
+  if (!secret || parts.length !== 3 || token.length > 4096) {
+    return null;
+  }
+  const [encodedHeader, encodedPayload, signature] = parts;
+  const unsigned = `${encodedHeader}.${encodedPayload}`;
+  const expectedSignature = createHmac('sha256', secret)
+    .update(unsigned)
+    .digest();
+  let actualSignature: Buffer;
+  let header: unknown;
+  let claims: unknown;
+  try {
+    actualSignature = Buffer.from(signature, 'base64url');
+    header = JSON.parse(Buffer.from(encodedHeader, 'base64url').toString('utf8'));
+    claims = JSON.parse(Buffer.from(encodedPayload, 'base64url').toString('utf8'));
+  } catch {
+    return null;
+  }
+  if (
+    actualSignature.length !== expectedSignature.length ||
+    !timingSafeEqual(actualSignature, expectedSignature) ||
+    !isRecord(header) ||
+    header['alg'] !== 'HS256' ||
+    header['typ'] !== 'JWT' ||
+    !isRecord(claims) ||
+    typeof claims['sub'] !== 'string' ||
+    claims['role'] !== 'admin' ||
+    typeof claims['ver'] !== 'number' ||
+    !Number.isInteger(claims['ver']) ||
+    typeof claims['iat'] !== 'number' ||
+    typeof claims['exp'] !== 'number'
+  ) {
+    return null;
+  }
+  const now = Math.floor(Date.now() / 1000);
+  if (claims['exp'] <= now || claims['iat'] > now + 60) {
+    return null;
+  }
+  return claims as JwtClaims;
+}
+
+function hashOpaqueToken(token: string): string {
+  return createHash('sha256').update(token).digest('hex');
+}
+
+async function hashAdminPassword(password: string): Promise<string> {
+  const salt = randomBytes(16);
+  const derivedKey = await new Promise<Buffer>((resolve, reject) => {
+    scrypt(password, salt, 64, (error, key) => {
+      if (error) {
+        reject(error);
+      } else {
+        resolve(key as Buffer);
+      }
+    });
+  });
+  return `scrypt$${salt.toString('hex')}$${derivedKey.toString('hex')}`;
+}
+
+async function verifyAdminPassword(
+  password: string,
+  storedHash: string,
+): Promise<boolean> {
+  const [algorithm, saltHex, hashHex] = storedHash.split('$');
+  if (
+    algorithm !== 'scrypt' ||
+    !saltHex ||
+    !/^[\da-f]{32}$/i.test(saltHex) ||
+    !hashHex ||
+    !/^[\da-f]{128}$/i.test(hashHex)
+  ) {
+    return false;
+  }
+  const expected = Buffer.from(hashHex, 'hex');
+  const actual = await new Promise<Buffer>((resolve, reject) => {
+    scrypt(password, Buffer.from(saltHex, 'hex'), expected.length, (error, key) => {
+      if (error) {
+        reject(error);
+      } else {
+        resolve(key as Buffer);
+      }
+    });
+  });
+  return timingSafeEqual(actual, expected);
+}
+
 function adminAuthentication(
   req: Request,
   res: Response,
   next: NextFunction,
 ): void {
-  const expectedUsername = process.env['ADMIN_USERNAME'];
-  const expectedPassword = process.env['ADMIN_PASSWORD'];
-  if (!expectedUsername || !expectedPassword) {
-    res.status(503).json({ message: 'The admin dashboard has not been configured.' });
-    return;
-  }
-
-  const authorization = req.get('authorization') || '';
-  if (!authorization.startsWith('Basic ')) {
-    res.status(401).json({ message: 'Sign in to view registrations.' });
-    return;
-  }
-
-  let credentials: string;
-  try {
-    credentials = Buffer.from(authorization.slice(6), 'base64').toString('utf8');
-  } catch {
-    res.status(401).json({ message: 'Username or password is incorrect.' });
-    return;
-  }
-  const separator = credentials.indexOf(':');
-  const username = separator < 0 ? '' : credentials.slice(0, separator);
-  const password = separator < 0 ? '' : credentials.slice(separator + 1);
-  const usernameBuffer = Buffer.from(username);
-  const passwordBuffer = Buffer.from(password);
-  const expectedUsernameBuffer = Buffer.from(expectedUsername);
-  const expectedPasswordBuffer = Buffer.from(expectedPassword);
-  const usernameMatches =
-    usernameBuffer.length === expectedUsernameBuffer.length &&
-    timingSafeEqual(usernameBuffer, expectedUsernameBuffer);
-  const passwordMatches =
-    passwordBuffer.length === expectedPasswordBuffer.length &&
-    timingSafeEqual(passwordBuffer, expectedPasswordBuffer);
-
-  if (!usernameMatches || !passwordMatches) {
-    res.status(401).json({ message: 'Username or password is incorrect.' });
-    return;
-  }
-  next();
+  void (async () => {
+    if (!getAdminJwtSecret()) {
+      res.status(503).json({ message: 'JWT authentication is not configured.' });
+      return;
+    }
+    const authorization = req.get('authorization') || '';
+    const token = authorization.startsWith('Bearer ')
+      ? authorization.slice(7)
+      : '';
+    const claims = verifyAdminJwt(token);
+    if (!claims) {
+      res.status(401).json({ message: 'Sign in to access the admin dashboard.' });
+      return;
+    }
+    if (claims.sub === 'bootstrap-admin') {
+      if (!process.env['ADMIN_USERNAME'] || !process.env['ADMIN_PASSWORD']) {
+        res.status(401).json({ message: 'Admin account is no longer active.' });
+        return;
+      }
+      next();
+      return;
+    }
+    const account = await getAdminAccountById(claims.sub);
+    if (
+      !account ||
+      account.role !== claims.role ||
+      account.status !== 'approved' ||
+      account.tokenVersion !== claims.ver
+    ) {
+      res.status(401).json({ message: 'Admin account is not authorized.' });
+      return;
+    }
+    res.locals['adminAccount'] = account;
+    next();
+  })().catch(next);
 }
 
 function cronAuthentication(
@@ -3003,6 +3480,330 @@ app.post('/api/membership-applications', async (req, res, next) => {
     res.status(201).json({
       message: 'Thank you. Your new membership application has been submitted.',
     });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/api/admin/auth/register', async (req, res, next) => {
+  const value = req.body;
+  if (
+    !isRecord(value) ||
+    typeof value['name'] !== 'string' ||
+    typeof value['email'] !== 'string' ||
+    typeof value['phone'] !== 'string' ||
+    typeof value['password'] !== 'string'
+  ) {
+    res.status(400).json({ message: 'Enter your name, email, phone, and password.' });
+    return;
+  }
+  const name = value['name'].trim();
+  const email = value['email'].trim().toLowerCase();
+  const phone = value['phone'].trim();
+  const password = value['password'];
+  if (
+    !validPersonName(name) ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+    email.length > 254 ||
+    phone.length < 7 ||
+    phone.length > 30 ||
+    /[\u0000-\u001f\u007f]/.test(phone) ||
+    password.length < 12 ||
+    password.length > 128
+  ) {
+    res.status(400).json({
+      message: 'Enter valid details and a password between 12 and 128 characters.',
+    });
+    return;
+  }
+
+  const transporter = createEmailTransporter();
+  const appUrl = getPublicAppUrl();
+  const missingSettings: string[] = [];
+  if (!getAdminJwtSecret()) {
+    missingSettings.push('JWT_SECRET (at least 32 random bytes)');
+  }
+  if (!getEncryptionKey()) {
+    missingSettings.push('REGISTRATION_ENCRYPTION_KEY (valid 32-byte base64 key)');
+  }
+  if (!hasPersistentStorageConfigured()) {
+    missingSettings.push('DATABASE_URL (required on Vercel)');
+  }
+  if (!transporter) {
+    missingSettings.push('SMTP_HOST, SMTP_USER, and SMTP_PASS');
+  }
+  if (!appUrl) {
+    missingSettings.push('PUBLIC_APP_URL or a valid Vercel deployment URL');
+  }
+  if (missingSettings.length > 0 || !transporter || !appUrl) {
+    res.status(503).json({
+      message: `Admin registration is not configured. Missing or invalid: ${missingSettings.join('; ')}.`,
+    });
+    return;
+  }
+
+  try {
+    if (await getAdminAccountByEmail(email)) {
+      res.status(409).json({
+        message: 'An account already exists for that email address.',
+      });
+      return;
+    }
+
+    const approvalToken = randomBytes(32).toString('hex');
+    const approvalTokenHash = hashOpaqueToken(approvalToken);
+    const account: AdminAccount = {
+      id: randomUUID(),
+      name,
+      email,
+      phone,
+      role: 'admin',
+      status: 'pending',
+      passwordHash: await hashAdminPassword(password),
+      tokenVersion: 0,
+    };
+    const approvalExpiresAt = new Date(Date.now() + 72 * 60 * 60 * 1000).toISOString();
+    await savePendingAdminAccount(account, approvalTokenHash, approvalExpiresAt);
+
+    try {
+      const approvalUrl = new URL('/api/admin/auth/approve', appUrl);
+      approvalUrl.searchParams.set('token', approvalToken);
+      await transporter.sendMail({
+        from: process.env['SMTP_FROM'] || process.env['SMTP_USER'],
+        to: process.env['ADMIN_APPROVAL_EMAIL'] || 'sobinv1234@gmail.com',
+        subject: 'MAS admin account approval requested',
+        text: [
+          'A new MAS admin account is awaiting approval.',
+          '',
+          `Name: ${name}`,
+          `Email: ${email}`,
+          `Phone: ${phone}`,
+          '',
+          `Approve this account within 72 hours: ${approvalUrl.toString()}`,
+          '',
+          'If you did not expect this request, ignore this email.',
+        ].join('\n'),
+      });
+    } catch (error) {
+      await deleteAdminAccount(account.id);
+      console.error('Admin approval notification could not be sent.', error);
+      res.status(502).json({
+        message: 'Could not send the approval request. Please try again later.',
+      });
+      return;
+    }
+
+    res.status(202).json({
+      message: 'Registration received. The administrator must approve your account before you can sign in.',
+    });
+  } catch (error) {
+    if (isRecord(error) && error['code'] === '23505') {
+      res.status(409).json({ message: 'An account already exists for that email address.' });
+      return;
+    }
+    if (
+      isRecord(error) &&
+      error['code'] === 'ERR_SQLITE_ERROR' &&
+      error['errcode'] === 2067
+    ) {
+      res.status(409).json({ message: 'An account already exists for that email address.' });
+      return;
+    }
+    next(error);
+  }
+});
+
+app.post('/api/admin/auth/login', async (req, res, next) => {
+  const value = req.body;
+  if (
+    !isRecord(value) ||
+    typeof value['email'] !== 'string' ||
+    typeof value['password'] !== 'string'
+  ) {
+    res.status(400).json({ message: 'Enter your email and password.' });
+    return;
+  }
+  if (!getAdminJwtSecret()) {
+    res.status(503).json({
+      message: 'JWT authentication is not configured. Set JWT_SECRET to at least 32 random bytes and redeploy.',
+    });
+    return;
+  }
+
+  const identifier = value['email'].trim();
+  try {
+    const account = await getAdminAccountByEmail(identifier.toLowerCase());
+    if (account) {
+      if (account.status !== 'approved') {
+        res.status(403).json({ message: 'Your admin account is awaiting approval.' });
+        return;
+      }
+      if (!(await verifyAdminPassword(value['password'], account.passwordHash))) {
+        res.status(401).json({ message: 'Email or password is incorrect.' });
+        return;
+      }
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({
+        token: signAdminJwt(account.id, account.tokenVersion),
+        expiresIn: 3600,
+        user: { name: account.name, email: account.email, role: account.role },
+      });
+      return;
+    }
+
+    const expectedUsername = process.env['ADMIN_USERNAME'] ?? '';
+    const expectedPassword = process.env['ADMIN_PASSWORD'] ?? '';
+    const suppliedId = Buffer.from(identifier);
+    const expectedId = Buffer.from(expectedUsername);
+    const suppliedPassword = Buffer.from(value['password']);
+    const expectedPass = Buffer.from(expectedPassword);
+    const matches =
+      expectedUsername.length > 0 &&
+      expectedPassword.length > 0 &&
+      suppliedId.length === expectedId.length &&
+      suppliedPassword.length === expectedPass.length &&
+      timingSafeEqual(suppliedId, expectedId) &&
+      timingSafeEqual(suppliedPassword, expectedPass);
+    if (!matches) {
+      res.status(401).json({ message: 'Email or password is incorrect.' });
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      token: signAdminJwt('bootstrap-admin', 0),
+      expiresIn: 3600,
+      user: { name: expectedUsername, email: '', role: 'admin' },
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.get('/api/admin/auth/approve', (_req, res) => {
+  const token = typeof _req.query['token'] === 'string' ? _req.query['token'] : '';
+  if (!/^[\da-f]{64}$/i.test(token)) {
+    res.status(400).type('text').send('This approval link is invalid.');
+    return;
+  }
+  res.type('html').send(
+    `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Approve MAS admin</title><body style="font-family:Arial,sans-serif;max-width:560px;margin:12vh auto;padding:24px;color:#20332e"><h1>Approve admin account?</h1><p>Confirm to grant this account access to the MAS administration dashboard.</p><form method="post" action="/api/admin/auth/approve"><input type="hidden" name="token" value="${token}"><button style="padding:12px 18px;background:#164538;color:white;border:0;border-radius:6px" type="submit">Approve account</button></form></body></html>`,
+  );
+});
+
+app.post('/api/admin/auth/approve', async (req, res, next) => {
+  const token = isRecord(req.body) && typeof req.body['token'] === 'string'
+    ? req.body['token']
+    : '';
+  if (!/^[\da-f]{64}$/i.test(token)) {
+    res.status(400).type('text').send('This approval request is invalid.');
+    return;
+  }
+  try {
+    if (!(await approveAdminAccount(hashOpaqueToken(token)))) {
+      res.status(410).type('text').send('This approval link has expired or was already used.');
+      return;
+    }
+    res.type('html').send(
+      '<!doctype html><html lang="en"><meta charset="utf-8"><title>Account approved</title><body style="font-family:Arial,sans-serif;max-width:560px;margin:12vh auto;padding:24px"><h1>Account approved</h1><p>The new admin can now sign in at the MAS dashboard.</p></body></html>',
+    );
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/api/admin/auth/forgot-password', async (req, res, next) => {
+  const value = req.body;
+  if (!isRecord(value) || typeof value['email'] !== 'string') {
+    res.status(400).json({ message: 'Enter the email address for your admin account.' });
+    return;
+  }
+  const email = value['email'].trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+    res.status(400).json({ message: 'Enter a valid email address.' });
+    return;
+  }
+  const transporter = createEmailTransporter();
+  const appUrl = getPublicAppUrl();
+  const missingSettings: string[] = [];
+  if (!getAdminJwtSecret()) {
+    missingSettings.push('JWT_SECRET (at least 32 random bytes)');
+  }
+  if (!transporter) {
+    missingSettings.push('SMTP_HOST, SMTP_USER, and SMTP_PASS');
+  }
+  if (!appUrl) {
+    missingSettings.push('PUBLIC_APP_URL or a valid Vercel deployment URL');
+  }
+  if (missingSettings.length > 0 || !transporter || !appUrl) {
+    res.status(503).json({
+      message: `Password recovery is not configured. Missing or invalid: ${missingSettings.join('; ')}.`,
+    });
+    return;
+  }
+  try {
+    const account = await getAdminAccountByEmail(email);
+    if (account?.status === 'approved') {
+      const token = randomBytes(32).toString('hex');
+      const tokenHash = hashOpaqueToken(token);
+      const expiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
+      await setAdminResetToken(email, tokenHash, expiresAt);
+      try {
+        const resetUrl = new URL('/admin/reset-password', appUrl);
+        resetUrl.searchParams.set('token', token);
+        await transporter.sendMail({
+          from: process.env['SMTP_FROM'] || process.env['SMTP_USER'],
+          to: account.email,
+          subject: 'Reset your MAS admin password',
+          text: [
+            `Hello ${account.name},`,
+            '',
+            'A password reset was requested for your MAS admin account.',
+            `Reset your password within 30 minutes: ${resetUrl.toString()}`,
+            '',
+            'If you did not request this, ignore this email.',
+          ].join('\n'),
+        });
+      } catch (error) {
+        await clearAdminResetToken(email, tokenHash);
+        console.error('Admin password reset email could not be sent.', error);
+      }
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      message: 'If an approved admin account uses that email, a password reset link will be sent.',
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/api/admin/auth/reset-password', async (req, res, next) => {
+  const value = req.body;
+  if (
+    !isRecord(value) ||
+    typeof value['token'] !== 'string' ||
+    typeof value['password'] !== 'string' ||
+    !/^[\da-f]{64}$/i.test(value['token']) ||
+    value['password'].length < 12 ||
+    value['password'].length > 128
+  ) {
+    res.status(400).json({
+      message: 'Use a valid reset link and a password between 12 and 128 characters.',
+    });
+    return;
+  }
+  try {
+    const passwordHash = await hashAdminPassword(value['password']);
+    const updated = await updateAdminPassword(
+      hashOpaqueToken(value['token']),
+      passwordHash,
+    );
+    if (!updated) {
+      res.status(410).json({ message: 'This reset link has expired or was already used.' });
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ message: 'Your password has been reset. You may now sign in.' });
   } catch (error) {
     next(error);
   }
