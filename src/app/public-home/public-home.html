@@ -1,0 +1,108 @@
+<main class="public-home">
+  <header class="site-header">
+    <a class="brand" routerLink="/" aria-label="MAS Southampton home">
+      <span class="brand-mark" aria-hidden="true">MAS</span>
+      <span>
+        <strong>Malayalee Association of Southampton</strong>
+        <small>Community • Culture • Togetherness</small>
+      </span>
+    </a>
+    <nav aria-label="Main navigation">
+      <a routerLink="/membership-renewal">Renew membership</a>
+      <a routerLink="/contact-details">Update details</a>
+      <a class="committee-link" routerLink="/admin">Committee sign in</a>
+    </nav>
+  </header>
+
+  <section class="hero" aria-labelledby="welcome-title">
+    <div class="hero-copy">
+      <span class="eyebrow">WELCOME TO MAS SOUTHAMPTON</span>
+      <h1 id="welcome-title">Our community, together.</h1>
+      <p>
+        Find MAS membership forms, event registrations, and the latest dates
+        from our community calendar.
+      </p>
+      <a class="hero-action" routerLink="/new-membership">Become a member <span aria-hidden="true">→</span></a>
+    </div>
+    <div class="hero-note">
+      <span aria-hidden="true">✦</span>
+      <p>Bringing Malayalee families together in Southampton through events, culture, and friendship.</p>
+    </div>
+  </section>
+
+  <section class="section forms-section" aria-labelledby="forms-title">
+    <div class="section-heading">
+      <div>
+        <span class="eyebrow">GET STARTED</span>
+        <h2 id="forms-title">Forms & registrations</h2>
+        <p>Choose a form to join MAS or take part in an upcoming event.</p>
+      </div>
+    </div>
+    <div class="link-grid forms-grid">
+      @for (item of publicForms; track item.route) {
+        <a class="link-card" [routerLink]="item.route">
+          <span class="card-icon" aria-hidden="true">{{ item.icon }}</span>
+          <span class="card-copy">
+            <strong>{{ item.title }}</strong>
+            <small>{{ item.description }}</small>
+          </span>
+          <span class="card-arrow" aria-hidden="true">→</span>
+        </a>
+      }
+    </div>
+  </section>
+
+  <section class="section calendar-section" aria-labelledby="calendar-title">
+    <div class="section-heading">
+      <div>
+        <span class="eyebrow">WHAT’S HAPPENING</span>
+        <h2 id="calendar-title">2026–2027 event calendar</h2>
+        <p>Save the dates and look out for more information from MAS.</p>
+      </div>
+    </div>
+    <ol class="event-list">
+      @for (event of events; track event.name; let index = $index) {
+        <li>
+          <span class="event-number">{{ index + 1 }}</span>
+          <div class="event-details">
+            <h3>{{ event.name }}</h3>
+            <p>{{ event.date }}</p>
+          </div>
+          @if (event.toBeConfirmed) {
+            <span class="event-status">TBC</span>
+          } @else {
+            <span class="event-status confirmed">DATE SET</span>
+          }
+        </li>
+      }
+    </ol>
+  </section>
+
+  <section class="committee-section" aria-labelledby="committee-title">
+    <div class="section-heading">
+      <div>
+        <span class="eyebrow">MAS COMMITTEE</span>
+        <h2 id="committee-title">Administration tools</h2>
+        <p>Committee members can sign in to review submissions and manage records.</p>
+      </div>
+      <a class="committee-home-link" routerLink="/admin">Open admin home →</a>
+    </div>
+    <div class="link-grid committee-grid">
+      @for (item of committeeTools; track item.route) {
+        <a class="committee-card" [routerLink]="item.route">
+          <span class="card-icon" aria-hidden="true">{{ item.icon }}</span>
+          <span class="card-copy">
+            <strong>{{ item.title }}</strong>
+            <small>{{ item.description }}</small>
+          </span>
+          <span class="card-arrow" aria-hidden="true">→</span>
+        </a>
+      }
+    </div>
+  </section>
+
+  <footer>
+    <span>Malayalee Association of Southampton</span>
+    <a routerLink="/admin">Committee sign in</a>
+  </footer>
+</main>

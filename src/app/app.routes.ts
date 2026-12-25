@@ -10,9 +10,11 @@ import { XmasNewyearRegistration} from './xmasnewyear-registration/xmasnewyear-r
 import { XmasNewyearDashboard} from './xmasnewyear-dashboard/xmasnewyear-dashboard';
 import { NewMembership } from './new-membership/new-membership';
 import { ResetPassword } from './admin-auth/reset-password';
+import { PublicHome } from './public-home/public-home';
 
 export const routes: Routes = [
-  { path: '', component: Registration },
+  { path: '', component: PublicHome },
+  { path: 'board-games', component: Registration },
   { path: 'membership-renewal', component: MembershipRenewalForm },
   { path: 'contact-details', component: ContactDetailsForm },
   { path: 'new-membership', component: NewMembership },

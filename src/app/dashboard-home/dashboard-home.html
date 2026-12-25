@@ -319,6 +319,88 @@
       }
     </section>
 
+    <section class="content-card" aria-labelledby="renewed-members-title">
+      <div class="section-heading member-heading">
+        <div>
+          <span class="section-kicker">MEMBERSHIP RENEWALS</span>
+          <h2 id="renewed-members-title">Renewed members</h2>
+          <p>Latest renewal details submitted for each membership.</p>
+        </div>
+        <button
+          type="button"
+          class="download-button"
+          [disabled]="renewals.length === 0 || renewalsLoading"
+          (click)="downloadRenewalsExcel()"
+        >
+          Download Excel
+        </button>
+      </div>
+      @if (renewalErrorMessage) {
+        <p class="address-warning" role="alert">{{ renewalErrorMessage }}</p>
+      }
+      @if (renewalsLoading && renewals.length === 0) {
+        <p class="empty-state">Loading renewed members…</p>
+      } @else if (renewals.length === 0) {
+        <p class="empty-state">No membership renewals have been submitted.</p>
+      } @else {
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Membership number</th>
+                <th>Membership holder</th>
+                <th>Membership type</th>
+                <th>Member age</th>
+                <th>Email address</th>
+                <th>Phone number</th>
+                <th>Directory mobile</th>
+                <th>UK home address</th>
+                <th>UK post code</th>
+                <th>Spouse full name</th>
+                <th>Spouse age</th>
+                <th>Spouse phone</th>
+                <th>Children</th>
+                <th>Other family members</th>
+                <th>Additional phone numbers</th>
+                <th>Declaration</th>
+                <th>Renewal submitted at</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (renewal of renewals; track renewal.id) {
+                <tr>
+                  <td>{{ renewal.membershipNumber }}</td>
+                  <td>{{ renewal.membershipHolderName }}</td>
+                  <td>{{ renewal.membershipType === 'family' ? 'Family' : 'Individual' }}</td>
+                  <td>{{ renewal.memberAge }}</td>
+                  <td>{{ renewal.email || '—' }}</td>
+                  <td>{{ renewal.phone || '—' }}</td>
+                  <td>{{ renewal.mobileNumber || '—' }}</td>
+                  <td>{{ renewal.address || '—' }}</td>
+                  <td>{{ renewal.postcode || '—' }}</td>
+                  <td>{{ renewal.spouseName || '—' }}</td>
+                  <td>{{ renewal.spouseAge ?? '—' }}</td>
+                  <td>{{ renewal.spousePhone || '—' }}</td>
+                  <td>
+                    @for (child of renewal.children; track $index) {
+                      @if (child.name) {
+                        <span>{{ child.name }}{{ child.age === null ? '' : ' (age ' + child.age + ')' }}</span>
+                      }
+                    }
+                  </td>
+                  <td>{{ renewal.otherFamilyMembers || '—' }}</td>
+                  <td>{{ renewal.additionalPhones || '—' }}</td>
+                  <td>{{ renewal.consent ? 'Agreed' : '—' }}</td>
+                  <td>{{ formatApplicationDate(renewal.createdAt) }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <p class="table-count">Showing {{ renewals.length }} renewed member records</p>
+      }
+    </section>
+
     <section class="content-card events-card" aria-labelledby="events-title">
       <div class="section-heading">
         <div>

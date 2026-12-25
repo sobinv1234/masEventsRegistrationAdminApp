@@ -91,9 +91,11 @@
 
       <input type="search"
              [(ngModel)]="searchText"
+             (ngModelChange)="onPaginationFilterChanged()"
              placeholder="Search membership ID or name">
 
-      <select [(ngModel)]="statusFilter">
+      <select [(ngModel)]="statusFilter"
+              (ngModelChange)="onPaginationFilterChanged()">
         <option value="all">All Registrations</option>
         <option value="verified">Confirmed</option>
         <option value="pending">Pending</option>
@@ -121,8 +123,8 @@
     </div>
 
     <p>
-      Showing {{ filteredRegistrations.length }}
-      of {{ totalFamilies }} registrations
+      Showing {{ firstVisibleRegistration }}–{{ lastVisibleRegistration }}
+      of {{ filteredRegistrations.length }} filtered from {{ totalFamilies }} registrations
     </p>
 
     <div class="table-wrapper">
@@ -146,7 +148,7 @@
 
         <tbody>
 
-          <tr *ngFor="let r of filteredRegistrations">
+          <tr *ngFor="let r of paginatedRegistrations">
 
             <td>{{ r.memberId }}</td>
 
@@ -218,6 +220,42 @@
       </table>
 
     </div>
+
+    <nav class="pagination-bar" aria-label="Christmas registration pages">
+      <label class="page-size-control">
+        Rows per page
+        <select
+          [(ngModel)]="pageSize"
+          (ngModelChange)="onPaginationFilterChanged()"
+          aria-label="Rows per page"
+        >
+          <option [ngValue]="10">10</option>
+          <option [ngValue]="25">25</option>
+          <option [ngValue]="50">50</option>
+        </select>
+      </label>
+      <div class="page-controls">
+        <span class="page-count">Page {{ currentPage }} of {{ totalPages }}</span>
+        <button
+          type="button"
+          class="page-button"
+          [disabled]="currentPage === 1"
+          (click)="goToPage(currentPage - 1)"
+          aria-label="Previous page"
+        >
+          Previous
+        </button>
+        <button
+          type="button"
+          class="page-button"
+          [disabled]="currentPage === totalPages"
+          (click)="goToPage(currentPage + 1)"
+          aria-label="Next page"
+        >
+          Next
+        </button>
+      </div>
+    </nav>
 
     <div *ngIf="showDeleteAllConfirmation" class="confirmation-backdrop">
       <section

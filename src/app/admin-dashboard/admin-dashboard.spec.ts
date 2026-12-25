@@ -146,7 +146,7 @@ describe('AdminDashboard filters', () => {
     const fetchSpy = spyOn(globalThis, 'fetch');
     fetchSpy.and.returnValues(
       Promise.resolve(
-        new Response(JSON.stringify({ token: 'test-token' }), {
+        new Response(JSON.stringify({ token: createTestJwt() }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
         }),
@@ -329,3 +329,12 @@ describe('AdminDashboard filters', () => {
     expect(dashboard['errorMessage']).toBe('Registration not found.');
   });
 });
+
+function createTestJwt(): string {
+  const exp = Math.floor(Date.now() / 1000) + 3600;
+  const payload = btoa(JSON.stringify({ exp }))
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/g, '');
+  return `header.${payload}.signature`;
+}

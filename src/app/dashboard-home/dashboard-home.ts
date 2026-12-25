@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { AdminSession } from '../admin-dashboard/admin-session';
 import type { NewMembershipApplication } from '../../membership-application';
+import type { MembershipProfile } from '../../membership-profile';
 
 type Member = {
   membershipNumber: string;
@@ -105,8 +106,11 @@ export class DashboardHome implements OnInit {
   protected authNotice = '';
   protected searchTerm = '';
   protected members: Member[] = [];
+  protected renewals: MembershipProfile[] = [];
   protected registrations: Registration[] = [];
   protected addressErrorMessage = '';
+  protected renewalErrorMessage = '';
+  protected renewalsLoading = false;
   protected loggedIn = this.adminSession.isAuthenticated;
   protected loading = false;
   protected errorMessage = '';
@@ -356,8 +360,10 @@ export class DashboardHome implements OnInit {
     this.password = '';
     this.searchTerm = '';
     this.members = [];
+    this.renewals = [];
     this.registrations = [];
     this.addressErrorMessage = '';
+    this.renewalErrorMessage = '';
     this.loggedIn = false;
     this.errorMessage = '';
   }
@@ -380,6 +386,7 @@ export class DashboardHome implements OnInit {
 
       this.registrations = await registrationsResponse.json();
       this.members = await membersResponse.json();
+      await this.loadRenewals(headers);
       await this.loadMemberAddresses(headers);
     } catch (error) {
       this.errorMessage =
@@ -391,6 +398,57 @@ export class DashboardHome implements OnInit {
     } finally {
       this.loading = false;
       this.changeDetector.markForCheck();
+    }
+  }
+
+  protected downloadRenewalsExcel(): void {
+    if (!this.renewals.length) {
+      return;
+    }
+
+    try {
+      const csv = this.buildRenewalsCsv();
+      const blob = new Blob([`\uFEFF${csv}`], {
+        type: 'text/csv;charset=utf-8',
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `MAS-renewed-members-${new Date().toISOString().slice(0, 10)}.csv`;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      this.renewalErrorMessage =
+        error instanceof Error
+          ? `Could not create the renewed members download: ${error.message}`
+          : 'Could not create the renewed members download.';
+      this.changeDetector.markForCheck();
+    }
+  }
+
+  private async loadRenewals(headers: { Authorization: string }): Promise<void> {
+    this.renewalsLoading = true;
+    this.renewalErrorMessage = '';
+    try {
+      const response = await fetch('/api/admin/membership-renewals', {
+        headers,
+        cache: 'no-store',
+      });
+      if (!response.ok) {
+        throw new Error(
+          await this.getApiError(response, 'Could not load renewed members.'),
+        );
+      }
+      this.renewals = await response.json();
+    } catch (error) {
+      this.renewalErrorMessage =
+        error instanceof TypeError
+          ? 'Could not reach the renewal service. Renewed members are unavailable.'
+          : error instanceof Error
+            ? error.message
+            : 'Could not load renewed members.';
+    } finally {
+      this.renewalsLoading = false;
     }
   }
 
@@ -676,6 +734,64 @@ export class DashboardHome implements OnInit {
           .map((value) => {
             const safeValue = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
             return `"${safeValue.replace(/"/g, '""')}"`;
+          })
+          .join(','),
+      )
+      .join('\r\n');
+  }
+
+  private buildRenewalsCsv(): string {
+    const rows: (string | number)[][] = [
+      [
+        'Membership number',
+        'Membership holder',
+        'Membership type',
+        'Member age',
+        'Email address',
+        'Phone number',
+        'Directory mobile number',
+        'UK home address',
+        'UK post code',
+        'Spouse full name',
+        'Spouse age',
+        'Spouse phone',
+        'Children',
+        'Other family members and ages',
+        'Additional phone numbers',
+        'Declaration',
+        'Renewal submitted at',
+      ],
+      ...this.renewals.map((renewal) => [
+        renewal.membershipNumber,
+        renewal.membershipHolderName,
+        renewal.membershipType === 'family' ? 'Family (£30)' : 'Individual (£20)',
+        renewal.memberAge,
+        renewal.email,
+        renewal.phone,
+        renewal.mobileNumber ?? '',
+        renewal.address,
+        renewal.postcode,
+        renewal.spouseName,
+        renewal.spouseAge ?? '',
+        renewal.spousePhone,
+        renewal.children
+          .filter((child) => child.name)
+          .map((child) => `${child.name}${child.age === null ? '' : ` (age ${child.age})`}`)
+          .join('; '),
+        renewal.otherFamilyMembers,
+        renewal.additionalPhones,
+        renewal.consent ? 'Agreed' : 'Not agreed',
+        renewal.createdAt,
+      ]),
+    ];
+
+    return rows
+      .map((row) =>
+        row
+          .map((value) => {
+            const text = String(value);
+            const safeText = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+            return `"${safeText.replace(/"/g, '""')}"`;
           })
           .join(','),
       )

@@ -4,7 +4,12 @@ import { provideRouter } from '@angular/router';
 import { DashboardHome } from './dashboard-home';
 
 describe('DashboardHome', () => {
+  afterEach(() => {
+    sessionStorage.removeItem('mas-admin-session-token');
+  });
+
   beforeEach(async () => {
+    sessionStorage.removeItem('mas-admin-session-token');
     await TestBed.configureTestingModule({
       imports: [DashboardHome],
       providers: [provideZonelessChangeDetection(), provideRouter([])],
@@ -53,6 +58,52 @@ describe('DashboardHome', () => {
       .toBe('100%');
     expect(fixture.nativeElement.querySelector('.progress-labels').textContent)
       .toContain('5 registrations');
+  });
+
+  it('loads and exports renewal records for the renewed members table', async () => {
+    const fixture = TestBed.createComponent(DashboardHome);
+    const dashboard = fixture.componentInstance;
+    fixture.detectChanges();
+    const fetchSpy = spyOn(globalThis, 'fetch').and.resolveTo(
+      new Response(JSON.stringify([{
+        id: 'renewal-1',
+        createdAt: '2026-12-01T10:00:00.000Z',
+        membershipNumber: 'MAS-123',
+        membershipHolderName: 'Renewed Member',
+        membershipType: 'family',
+        memberAge: 42,
+        email: 'renewed@example.com',
+        phone: '07123456789',
+        mobileNumber: '07411112222',
+        address: '1 Renewal Road',
+        postcode: 'SO1 1AA',
+        spouseName: 'Renewed Spouse',
+        spouseAge: 40,
+        spousePhone: '07987654321',
+        children: [{ name: 'Renewed Child', age: 12 }],
+        otherFamilyMembers: 'Grandparent (70)',
+        additionalPhones: 'Uncle: 07000000000',
+        consent: true,
+      }]), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+    await dashboard['loadRenewals']({ Authorization: 'Bearer test-token' });
+
+    expect(fetchSpy).toHaveBeenCalledWith(
+      '/api/admin/membership-renewals',
+      jasmine.objectContaining({
+        headers: { Authorization: 'Bearer test-token' },
+        cache: 'no-store',
+      }),
+    );
+    expect(dashboard['renewals']).toHaveSize(1);
+    expect(dashboard['renewals'][0].membershipHolderName).toBe('Renewed Member');
+    expect(dashboard['buildRenewalsCsv']()).toContain(
+      '"MAS-123","Renewed Member","Family (£30)"',
+    );
+    expect(dashboard['buildRenewalsCsv']()).toContain('"Grandparent (70)"');
   });
 
   it('searches the member directory by name, membership number, phone, and email', () => {

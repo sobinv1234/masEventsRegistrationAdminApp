@@ -33,6 +33,8 @@ interface ChristmasRegistrationResponse {
   verifiedAt: string | null;
 }
 
+type PageSize = 10 | 25 | 50;
+
 function isChristmasRegistrationResponse(
   value: unknown,
 ): value is ChristmasRegistrationResponse {
@@ -79,6 +81,8 @@ implements OnInit{
 
   searchText = '';
   statusFilter = 'all';
+  pageSize: PageSize = 10;
+  currentPage = 1;
 
  registrations: FamilyRegistration[] = [];
 
@@ -128,6 +132,7 @@ async loadRegistrations(): Promise<void> {
       paymentVerified: row.paymentVerified,
       verifiedAt: row.verifiedAt,
     }));
+    this.currentPage = Math.min(this.currentPage, this.totalPages);
 
   } catch (error) {
     this.errorMessage = error instanceof Error
@@ -174,6 +179,7 @@ async deleteAllRegistrations(): Promise<void> {
     }
 
     this.registrations = [];
+    this.currentPage = 1;
     this.showDeleteAllConfirmation = false;
   } catch (error) {
     this.errorMessage = error instanceof TypeError
@@ -350,6 +356,37 @@ async verifyPayment(
       return matchesSearch && matchesStatus;
     });
   }
+
+  get totalPages(): number {
+    return Math.max(1, Math.ceil(this.filteredRegistrations.length / this.pageSize));
+  }
+
+  get paginatedRegistrations(): FamilyRegistration[] {
+    const start = (this.currentPage - 1) * this.pageSize;
+    return this.filteredRegistrations.slice(start, start + this.pageSize);
+  }
+
+  get firstVisibleRegistration(): number {
+    return this.filteredRegistrations.length === 0
+      ? 0
+      : (this.currentPage - 1) * this.pageSize + 1;
+  }
+
+  get lastVisibleRegistration(): number {
+    return Math.min(
+      this.currentPage * this.pageSize,
+      this.filteredRegistrations.length,
+    );
+  }
+
+  onPaginationFilterChanged(): void {
+    this.currentPage = 1;
+  }
+
+  goToPage(page: number): void {
+    this.currentPage = Math.min(Math.max(1, page), this.totalPages);
+  }
+
 private escapeCsv(value: string | number): string {
 
   let text = String(value);
