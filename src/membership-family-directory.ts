@@ -99,7 +99,7 @@ export const membershipFamilyDirectory: Record<string, MembershipFamilyEntry> = 
   '392': { spouseName: 'Elizabeth Varghese' },
   '399': { spouseName: 'Jijo Jose' },
   '404': { spouseName: 'Riya Abhilash' },
-  '421': { spouseName: 'Flower K Pauly' },
+  // '421': { spouseName: 'Flower K Pauly' },
   '437': { spouseName: 'Jomon Chaly' },
   '442': { spouseName: 'Amrutha K Kattanattu' },
   '445': { spouseName: 'Amala Jose' },
