@@ -27,6 +27,10 @@
       "destination": "/api/admin/membership-renewals?__route=new-membership"
     },
     {
+      "source": "/api/membership-renewals",
+      "destination": "/api/admin/membership-renewals?__route=membership-renewals"
+    },
+    {
       "source": "/api/registrations",
       "destination": "/api/christmas-registration?__route=registrations"
     },

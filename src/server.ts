@@ -270,6 +270,10 @@ app.use((req, _res, next) => {
     routeAlias === 'new-membership'
       ? '/api/membership-applications'
       : req.method === 'POST' &&
+        req.path === '/api/admin/membership-renewals' &&
+        routeAlias === 'membership-renewals'
+        ? '/api/membership-renewals'
+      : req.method === 'POST' &&
     req.path === '/api/christmas-registration' &&
     routeAlias === 'registrations'
       ? '/api/registrations'

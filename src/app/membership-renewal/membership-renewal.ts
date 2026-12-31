@@ -199,7 +199,7 @@ export class MembershipRenewalForm {
           consent: this.consent,
         }),
       });
-      const result: { message?: string } = await response.json();
+      const result = await this.readJsonResponse(response);
       if (!response.ok) {
         throw new Error(result.message || 'Could not submit your renewal.');
       }
@@ -225,6 +225,25 @@ export class MembershipRenewalForm {
       return result.message || fallback;
     } catch {
       return fallback;
+    }
+  }
+
+  private async readJsonResponse(
+    response: Response,
+  ): Promise<{ message?: string }> {
+    const contentType = response.headers.get('content-type') || '';
+    const text = await response.text();
+    if (!contentType.toLowerCase().includes('application/json')) {
+      throw new Error(
+        response.ok
+          ? 'The renewal service returned an unexpected response.'
+          : 'The renewal service is temporarily unavailable. Please try again.',
+      );
+    }
+    try {
+      return JSON.parse(text) as { message?: string };
+    } catch {
+      throw new Error('The renewal service returned an invalid response. Please try again.');
     }
   }
 
