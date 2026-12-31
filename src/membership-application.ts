@@ -26,4 +26,5 @@ export type MembershipApplicationDetails = {
 export type NewMembershipApplication = MembershipApplicationDetails & {
   id: string;
   createdAt: string;
+  membershipNumber?: string;
 };

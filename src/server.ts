@@ -332,6 +332,10 @@ function getSqliteDatabase(): SqliteDatabase {
       created_at TEXT NOT NULL,
       application_data TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS membership_number_sequence (
+      sequence_key TEXT PRIMARY KEY,
+      last_number INTEGER NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS admin_users (
       id TEXT PRIMARY KEY,
       email_normalized TEXT NOT NULL UNIQUE,
@@ -455,6 +459,12 @@ async function ensureNeonSchema(): Promise<void> {
           id TEXT PRIMARY KEY,
           created_at TEXT NOT NULL,
           application_data TEXT NOT NULL
+        )`,
+      )
+      .then(() =>
+        getNeonSql()`CREATE TABLE IF NOT EXISTS membership_number_sequence (
+          sequence_key TEXT PRIMARY KEY,
+          last_number INTEGER NOT NULL
         )`,
       )
       .then(() =>
@@ -967,6 +977,30 @@ async function saveMembershipApplication(
        VALUES (?, ?, ?)`,
     )
     .run(application.id, application.createdAt, applicationData);
+}
+
+async function allocateMembershipNumber(): Promise<string> {
+  if (process.env['DATABASE_URL']) {
+    await ensureNeonSchema();
+    const rows = await getNeonSql()`INSERT INTO membership_number_sequence
+      (sequence_key, last_number)
+      VALUES ('membership', 525)
+      ON CONFLICT (sequence_key)
+      DO UPDATE SET last_number = membership_number_sequence.last_number + 1
+      RETURNING last_number`;
+    return String(rows[0]?.['last_number']);
+  }
+
+  const result = getSqliteDatabase()
+    .prepare(
+      `INSERT INTO membership_number_sequence (sequence_key, last_number)
+       VALUES ('membership', 525)
+       ON CONFLICT(sequence_key)
+       DO UPDATE SET last_number = last_number + 1
+       RETURNING last_number`,
+    )
+    .get();
+  return String(result?.['last_number']);
 }
 
 async function getMembershipApplications(
@@ -1773,6 +1807,9 @@ function isMembershipApplication(
     isRecord(value) &&
     typeof value['id'] === 'string' &&
     typeof value['createdAt'] === 'string' &&
+    (value['membershipNumber'] === undefined ||
+      (typeof value['membershipNumber'] === 'string' &&
+        /^\d+$/.test(value['membershipNumber']))) &&
     typeof value['email'] === 'string' &&
     (value['membershipType'] === 'individual' || value['membershipType'] === 'family') &&
     (value['paymentStatus'] === 'paid' ||
@@ -3452,9 +3489,11 @@ app.post('/api/membership-applications', async (req, res, next) => {
   }
 
   try {
+    const membershipNumber = await allocateMembershipNumber();
     const application: NewMembershipApplication = {
       id: randomUUID(),
       createdAt: new Date().toISOString(),
+      membershipNumber,
       email,
       membershipType: value['membershipType'],
       paymentStatus: value['paymentStatus'],
@@ -3478,7 +3517,7 @@ app.post('/api/membership-applications', async (req, res, next) => {
     };
     await saveMembershipApplication(application, encryptionKey);
     res.status(201).json({
-      message: 'Thank you. Your new membership application has been submitted.',
+      message: `Thank you. Your new membership application has been submitted. Your membership number is ${membershipNumber}.`,
     });
   } catch (error) {
     next(error);
@@ -4071,7 +4110,7 @@ app.get('/api/admin/members', adminAuthentication, async (_req, res, next) => {
 
     members.unshift(
       ...membershipApplications.map((application) => ({
-        membershipNumber: '',
+        membershipNumber: application.membershipNumber || '',
         applicationId: application.id,
         names: [application.membershipHolderName],
         phones: [

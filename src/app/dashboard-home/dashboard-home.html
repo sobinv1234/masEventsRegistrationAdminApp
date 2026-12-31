@@ -276,7 +276,7 @@
               @for (member of filteredMembers; track member.applicationId || member.membershipNumber) {
                 <tr>
                   <td>
-                    <strong>{{ member.applicationId ? 'Pending membership' : member.membershipNumber }}</strong>
+                     <strong>{{ member.membershipNumber || (member.applicationId ? 'Pending membership' : '—') }}</strong>
                   </td>
                   <td>{{ member.names.join(', ') }}</td>
                   <td>{{ member.phones.join(', ') || '—' }}</td>

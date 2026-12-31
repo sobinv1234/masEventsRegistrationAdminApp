@@ -11,25 +11,7 @@
     <h2>Family Registration</h2>
 
     <form #registrationForm="ngForm" (ngSubmit)="submitRegistration(registrationForm)">
-      <label for="memberId">MAS Membership ID</label>
-      <input
-        id="memberId"
-        type="text"
-        name="memberId"
-        [(ngModel)]="memberId"
-        (ngModelChange)="onMemberIdChanged()"
-        (blur)="lookupMemberById()"
-        placeholder="Enter membership ID"
-        autocomplete="off"
-        required
-      >
-      <p *ngIf="isLookingUpMember" class="lookup-message" aria-live="polite">
-        Searching member details...
-      </p>
-      <p *ngIf="membershipLookupMessage" class="lookup-message" aria-live="polite">
-        {{ membershipLookupMessage }}
-      </p>
-
+      
       <label for="mobileNumber">Mobile Number</label>
       <input
         id="mobileNumber"
@@ -64,6 +46,25 @@
           </option>
         </select>
       </div>
+
+      <label for="memberId">MAS Membership ID</label>
+      <input
+        id="memberId"
+        type="text"
+        name="memberId"
+        [(ngModel)]="memberId"
+        (ngModelChange)="onMemberIdChanged()"
+        (blur)="lookupMemberById()"
+        placeholder="Enter membership ID"
+        autocomplete="off"
+        required
+      >
+      <p *ngIf="isLookingUpMember" class="lookup-message" aria-live="polite">
+        Searching member details...
+      </p>
+      <p *ngIf="membershipLookupMessage" class="lookup-message" aria-live="polite">
+        {{ membershipLookupMessage }}
+      </p>
 
       <label for="fullName">Full Name</label>
       <input

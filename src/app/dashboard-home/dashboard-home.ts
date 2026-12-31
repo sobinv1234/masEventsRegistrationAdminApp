@@ -217,6 +217,7 @@ export class DashboardHome implements OnInit {
       return '';
     }
     return [
+      application.membershipNumber ?? '',
       application.createdAt,
       application.email,
       application.membershipType,
