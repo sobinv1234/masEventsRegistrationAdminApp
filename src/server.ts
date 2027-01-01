@@ -45,16 +45,10 @@ const registrationGames = ['Carroms', 'Chess', 'PlayStation', 'Cards'] as const;
 const christmasEventId = 'christmas-new-year-2027';
 
 const christmasFeePence = 2000;
-
-const christmasRegistrationDeadline =
-  new Date('2027-01-01T00:00:00Z').getTime();
-
+const christmasHeadcountLimit = 200;
 const christmasEventDate = '2027-01-09';
 
-
-function isChristmasRegistrationOpen(): boolean {
-  return Date.now() < christmasRegistrationDeadline;
-}
+class ChristmasHeadcountLimitError extends Error {}
 
 function calculateChristmasFee(
   paidAttendees: number
@@ -781,9 +775,16 @@ async function saveChristmasRegistration(
     registration,
     key,
   );
+  const registrationHeadcount =
+    registration.paidAttendees + registration.childrenUnder5;
 
   if (process.env['DATABASE_URL']) {
-    await getNeonSql()`
+    const inserted = await getNeonSql()`
+    WITH capacity_lock AS (
+      SELECT pg_advisory_xact_lock(
+        hashtext('christmas-new-year-2027')
+      )
+    )
     INSERT INTO christmas_registrations (
       id,
       event_id,
@@ -797,7 +798,7 @@ async function saveChristmasRegistration(
       payment_verified,
       verified_at
     )
-    VALUES (
+    SELECT
       ${registration.id},
       ${registration.eventId},
       ${registration.membershipId},
@@ -809,41 +810,79 @@ async function saveChristmasRegistration(
       ${registration.amountReceivedPence},
       ${registration.paymentVerified},
       ${registration.verifiedAt}
-    )
+    FROM capacity_lock
+    WHERE COALESCE(
+      (
+        SELECT SUM(paid_attendees + children_under5)
+        FROM christmas_registrations
+      ),
+      0
+    ) + ${registrationHeadcount} <= ${christmasHeadcountLimit}
+    RETURNING id
     `;
+    if (inserted.length === 0) {
+      throw new ChristmasHeadcountLimitError(
+        'The Christmas and New Year event has reached its 200-person headcount limit.'
+      );
+    }
     return;
   }
 
-  getSqliteDatabase()
-    .prepare(
-      `INSERT INTO christmas_registrations (
-        id,
-        event_id,
-        membership_id,
-        created_at,
-        registration_data,
-        paid_attendees,
-        children_under5,
-        amount_due_pence,
-        amount_received_pence,
-        payment_verified,
-        verified_at
+  const database = getSqliteDatabase();
+  database.exec('BEGIN');
+  try {
+    const headcountRow = database
+      .prepare(
+        `SELECT COALESCE(
+          SUM(paid_attendees + children_under5),
+          0
+        ) AS headcount
+        FROM christmas_registrations`,
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    )
-    .run(
-      registration.id,
-      registration.eventId,
-      registration.membershipId,
-      registration.createdAt,
-      encodedData,
-      registration.paidAttendees,
-      registration.childrenUnder5,
-      registration.amountDuePence,
-      registration.amountReceivedPence,
-      registration.paymentVerified ? 1 : 0,
-      registration.verifiedAt,
-    );
+      .get() as { headcount: number };
+    const currentHeadcount = Number(headcountRow.headcount);
+
+    if (currentHeadcount + registrationHeadcount > christmasHeadcountLimit) {
+      throw new ChristmasHeadcountLimitError(
+        'The Christmas and New Year event has reached its 200-person headcount limit.'
+      );
+    }
+
+    database
+      .prepare(
+        `INSERT INTO christmas_registrations (
+          id,
+          event_id,
+          membership_id,
+          created_at,
+          registration_data,
+          paid_attendees,
+          children_under5,
+          amount_due_pence,
+          amount_received_pence,
+          payment_verified,
+          verified_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        registration.id,
+        registration.eventId,
+        registration.membershipId,
+        registration.createdAt,
+        encodedData,
+        registration.paidAttendees,
+        registration.childrenUnder5,
+        registration.amountDuePence,
+        registration.amountReceivedPence,
+        registration.paymentVerified ? 1 : 0,
+        registration.verifiedAt,
+      );
+    database.exec('COMMIT');
+  } catch (error) {
+    database.exec('ROLLBACK');
+    throw error;
+  }
 }
 function hasPersistentStorageConfigured(): boolean {
   return Boolean(process.env['DATABASE_URL']) || !process.env['VERCEL'];
@@ -2687,13 +2726,6 @@ app.post('/api/registrations', async (req, res, next) => {
 app.post('/api/christmas-registration', async (req, res, next) => {
   res.setHeader('Cache-Control', 'no-store');
 
-  if (Date.now() >= Date.parse('2027-01-01T00:00:00Z')) {
-    res.status(403).json({
-      message: 'Christmas and New Year registrations are closed.'
-    });
-    return;
-  }
-
   const encryptionKey = getEncryptionKey();
   const transporter = createEmailTransporter();
 
@@ -2792,6 +2824,13 @@ app.post('/api/christmas-registration', async (req, res, next) => {
     });
 
   } catch (error) {
+    if (error instanceof ChristmasHeadcountLimitError) {
+      res.status(409).json({
+        message: error.message
+      });
+      return;
+    }
+
     if (
       isRecord(error) &&
       (error['code'] === '23505' ||
